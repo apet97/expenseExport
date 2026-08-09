@@ -1,0 +1,37 @@
+{
+  "name": "clockify-timesheet-expense-pdf-export",
+  "version": "0.1.0",
+  "description": "Clockify add-on for admin timesheet and expense PDF exports.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && mkdir -p dist/static && esbuild src/ui/app.ts --bundle --outfile=dist/static/app.js --format=iife --target=es2020 && cp src/ui/app.css dist/static/app.css",
+    "start": "node dist/server.js",
+    "dev": "npm run build && node dist/server.js",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json",
+    "test": "vitest run"
+  },
+  "keywords": ["clockify", "pdf", "addon"],
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@apet97/clockify-addon-sdk": "1.2.0",
+    "@js-temporal/polyfill": "0.5.1",
+    "better-sqlite3": "13.0.3",
+    "clockify-sdk-ts-115": "5.0.0",
+    "fontkit": "2.0.4",
+    "pdfkit": "0.19.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "22.20.1",
+    "@types/pdfkit": "0.17.6",
+    "esbuild": "0.28.2",
+    "happy-dom": "20.11.2",
+    "pdf-parse": "2.4.5",
+    "typescript": "5.9.3",
+    "vitest": "4.1.10"
+  }
+}
