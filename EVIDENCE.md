@@ -124,3 +124,51 @@ implementation passes.
 - RISK: Add-on SDK 1.3.0 still has no authenticated developer-workspace receipt. PASS-06 must
   prove lifecycle, component, five-scope token, direct-download, and cleanup behavior with the
   finished product.
+
+## PASS-02 — Clockify data layer — 2026-08-10
+
+### Installed package contracts
+
+- EVIDENCE: The installed `clockify-sdk-ts-115@5.0.0` declarations in
+  `dist/esm/create-client.d.ts`, `dist/esm/with-response.d.ts`, and the generated resource clients
+  confirmed the exact client factory, response-aware promise, request-option, and resource method
+  signatures used by this pass.
+- EVIDENCE: Installed `TimeEntry.d.ts` omits hydrated `project` and `task`, and declares
+  `TIMEOFF` instead of the observed `TIME_OFF`. The data layer reads this drift only through
+  `src/clockify/wire.ts`.
+- EVIDENCE: Installed expense declarations keep envelope and receipt fields optional, while the
+  real-SDK fetch fixtures also exercised live nullable and malformed wire cases.
+- INFERENCE: One narrow runtime adapter is sufficient for the reviewed wire differences. It does
+  not prove that a future upstream shape will remain compatible.
+
+### Commands and results
+
+- EVIDENCE: `npm run typecheck` passed under Node.js 22.23.1.
+- EVIDENCE: `npm test` passed 10 test files and 196 tests.
+- EVIDENCE: `npm run build` passed. `git diff --check` passed.
+- EVIDENCE: Real SDK fetch fixtures proved exact abort-reason propagation, strict
+  `Last-Page:true|false` parsing, empty/full terminal pages, contradictory and missing headers,
+  page and record ceilings, duplicate IDs, both approval type sets, expense envelope validation,
+  and stable receipt batches of four.
+- EVIDENCE: Unit fixtures proved `TIME_OFF` and `TIMEOFF`, running-entry exclusion, fail-closed
+  unsupported entry types, the 25-hour Europe/Belgrade date, approval history ordering,
+  aggregate-first money, missing-rate failure, and bounded PNG/JPEG dimensions.
+
+### Coverage
+
+| Surface | Coverage | Missing proof |
+|---|---|---|
+| SDK client construction | REVIEWED | Live installation-token request on add-on SDK 1.3.0. |
+| Wire normalization | REVIEWED | Additional live workspaces and future entry types. |
+| Strict pagination and record limits | REVIEWED | Live extreme-page behavior. |
+| Timezone, approval, and money rules | REVIEWED | Final PDF-to-Clockify UI comparison. |
+| Expense metadata and receipt guards | REVIEWED | Final live receipt set and receipt deadline. |
+| PDF renderer | NOT REVIEWED | PASS-03. |
+| Export API and iframe UI | NOT REVIEWED | PASS-04 and PASS-05. |
+
+### Uncertainty
+
+- INFERENCE: PASS-02 collects complete render-ready data for the proved fixture contract and fails
+  closed for every specified ambiguous state.
+- RISK: Fixtures do not prove current developer-workspace hydration, capabilities, new entry
+  types, or receipt behavior. PASS-06 remains the required live gate.
