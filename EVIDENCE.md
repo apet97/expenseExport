@@ -105,3 +105,22 @@ The foundation gates passed in one Clockify developer workspace. The evidence do
 finished add-on, a production installation, non-admin denial in a live workspace, multi-workspace
 behavior, deployment persistence, or final PDF output. These claims remain gated by the later
 implementation passes.
+
+## SDK adoption checkpoint — 2026-08-10
+
+### Commands and results
+
+- EVIDENCE: Under Node.js 22.23.1, the registry reported `@apet97/clockify-addon-sdk` latest and
+  exact `1.3.0`, and `clockify-sdk-ts-115` latest and exact `5.0.0`.
+- EVIDENCE: `npm install --package-lock-only --ignore-scripts` changed only the exact add-on SDK
+  package and lock entries. `npm ci` installed add-on SDK 1.3.0 and Clockify SDK 5.0.0.
+- EVIDENCE: `npm run typecheck`, all 4 test files and 6 tests, `npm run build`,
+  `npm audit --audit-level=high`, `git diff --check`, and the allowed-file check passed.
+- EVIDENCE: The audit reported zero vulnerabilities. Product source and tests did not change.
+
+### Conclusion and remaining proof
+
+- INFERENCE: Add-on SDK 1.3.0 is statically compatible with the completed foundation.
+- RISK: Add-on SDK 1.3.0 still has no authenticated developer-workspace receipt. PASS-06 must
+  prove lifecycle, component, five-scope token, direct-download, and cleanup behavior with the
+  finished product.
