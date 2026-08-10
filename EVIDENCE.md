@@ -172,3 +172,68 @@ implementation passes.
   closed for every specified ambiguous state.
 - RISK: Fixtures do not prove current developer-workspace hydration, capabilities, new entry
   types, or receipt behavior. PASS-06 remains the required live gate.
+
+## PASS-03 — PDF engine — 2026-08-10
+
+### Commands and results
+
+- EVIDENCE: Under Node.js 22.23.1, `npm run typecheck` passed.
+- EVIDENCE: `npm test` passed 12 test files and 226 tests. The focused chart and PDF run passed
+  2 files and 30 tests.
+- EVIDENCE: `npm run build` and `git diff --check` passed.
+- EVIDENCE: `pdfinfo` reported A4 pages with fixed creation/modification time from the supplied
+  `generatedAt`: 2 pages and 29,145 bytes for the timesheet fixture; 3 pages and 31,160 bytes for
+  the expense fixture.
+- EVIDENCE: Tests covered daily, target-week-start, month, and year buckets at the 31/32/93/94-day,
+  120/121-month, and 120/121-year boundaries; partial periods; deterministic stacked-bar and
+  donut geometry; strict six-digit colors; empty data; both-font code-point sanitation; exact
+  abort/deadline failure; the 2,000-page cap; and the 50 MiB streaming cap.
+- EVIDENCE: PDF text extraction proved exact fixture page counts, status and warning text,
+  literal entity text, Cyrillic plus `đ`/`ć`, fixed footers, the accepted-receipt caption, the
+  explicit receipt-omission reason, and absence of fixture entity IDs.
+
+### O1 operator review
+
+- Legibility: Both PDFs used embedded DejaVu Sans regular/bold. Headers, approval history, totals,
+  warnings, charts, tables, captions, and footers were readable at normal page scale.
+- Clipping: All five rasterized pages kept content inside the 40-point margins. Long approval and
+  entity text wrapped without clipping. The second timesheet page repeated the table header.
+- Page breaks: The timesheet broke once before its second entry and retained the table context on
+  page 2. The expense PDF broke from the summary to the accepted-receipt appendix and again to the
+  omitted-receipt appendix. Every page had its own page number, fixed timestamp, timezone, and
+  totals-source footer.
+- Status and warnings: The latest Approved state, older Withdrawn state, overlapping Rejected
+  state, incomplete-rejected-history notice, invalid-context count, visible warning, and excluded
+  running-entry count were present and distinct. No approval ID was visible.
+- Chart labels: The stacked chart showed 0/1/2-hour grid labels, both fixture dates, Billable and
+  Non-billable keys, and `H:MM:SS` bucket totals without overlap.
+- Donut geometry: The two contiguous project segments, centered `3:00:00` total, and 66.7%/33.3%
+  legend were clear. Segment labels and colors matched the fixture data.
+- Currency grouping: Timesheet Amount and Cost remained separate EUR and USD totals. Each expense
+  row, right-aligned day total, and grand total used the proved EUR default currency.
+- Character coverage: Cyrillic, `đ`, and `ć` rendered in headings and table text. Literal
+  `&amp;` and tag-like text stayed literal. C0/C1 controls were absent and the unsupported fixture
+  symbol became the replacement glyph.
+- Accepted receipt: The accepted square PNG was scaled proportionally to the available content
+  bounds, stayed within the margins, and did not overlap its caption or footer.
+- Omission text: The third expense page showed the complete fixture download-timeout omission
+  reason below its caption.
+- Privacy: No user, workspace, project, task, approval, expense, or file fixture ID appeared in
+  visible text or a footer.
+
+### Coverage
+
+| Surface | Coverage | Missing proof |
+|---|---|---|
+| Shared A4 layout, fonts, sanitation, footers, and caps | REVIEWED | Live unusually long entity text. |
+| Time chart and project donut | REVIEWED | Final live data comparison. |
+| Timesheet ordering, approval context, totals, and table | REVIEWED | Final Clockify UI comparison. |
+| Expense day groups, totals, receipts, and omissions | REVIEWED | Live multi-size receipt set. |
+| Export API and iframe UI | NOT REVIEWED | PASS-04 and PASS-05. |
+
+### Uncertainty
+
+- INFERENCE: PASS-03 produces bounded, readable PDFs for the reviewed input contracts and rejects
+  owned abort, deadline, page-limit, and byte-limit failures without returning partial bytes.
+- RISK: Synthetic fixtures and operator inspection do not prove the finished API response,
+  browser download, or live Clockify values. PASS-04 through PASS-06 remain required.
