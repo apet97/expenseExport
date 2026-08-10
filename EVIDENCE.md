@@ -237,3 +237,86 @@ implementation passes.
   owned abort, deadline, page-limit, and byte-limit failures without returning partial bytes.
 - RISK: Synthetic fixtures and operator inspection do not prove the finished API response,
   browser download, or live Clockify values. PASS-04 through PASS-06 remain required.
+
+## PASS-04 stop — duplicate Authorization transport — 2026-08-10
+
+- EVIDENCE: A local Node.js 22.23.1 raw-HTTP probe sent two dummy `Authorization` header lines to
+  the installed add-on SDK 1.3.0 Node request adapter. `IncomingMessage.rawHeaders` contained two
+  lines, but the adapter's normalized `AddonRequest.headers.authorization` contained only the
+  first value.
+- EVIDENCE: The installed `dist/esm/adapters/node-http.js` passes `req.headers` to the add-on and
+  checks `rawHeaders` only for duplicate `Content-Length`. The route-level
+  `getClockifyHeaderValues` helper therefore cannot observe this duplicate at the real Node HTTP
+  boundary, although it rejects arrays and comma-folded values in direct handler tests.
+- INFERENCE: The reviewed requirement to accept exactly one `Authorization` value cannot be
+  enforced through the mandated installed Node adapter. A second raw header can be discarded
+  before the verified-viewer guard runs.
+- RISK: Direct add-on handler tests would give a false green result for this transport case. A
+  server-side raw-header guard or an add-on SDK adapter fix is needed to prove the requirement.
+- RESULT: PASS-04 stopped under the installed-runtime-contradiction and no-improvised-architecture
+  rules. The last complete commit is `dc7f4cb66a23b306e96a42dfd0eb67b8988fc3f7`
+  (`feat: render export PDFs`). The uncommitted PASS-04 worktree is preserved.
+- NEXT DECISION: Update the reviewed plan to authorize one exact remedy: an add-on SDK release that
+  preserves duplicate Authorization values, a bounded `server.ts` raw-header guard/custom adapter,
+  or a revised contract explicitly limited to normalized `AddonRequest` values.
+
+## PASS-04 resolution and authenticated export routes — 2026-08-10
+
+### Stop resolution
+
+- EVIDENCE: The user authorized continuation after the duplicate-header stop. The bounded remedy
+  keeps the SDK HTTP server and prepends one synchronous `rawHeaders` normalization listener. When
+  Node receives more than one case-insensitive `Authorization` line, the listener restores all raw
+  values as an array before the SDK converts the request.
+- EVIDENCE: A real raw-TCP server test sent one valid signed bearer value and one second dummy
+  value with different header casing. The private route returned the exact `UNAUTHORIZED` JSON.
+  The same signed bearer value as one header passed authentication and reached `NOT_INSTALLED`.
+- INFERENCE: The bounded listener closes the installed SDK 1.3.0 transport gap without replacing
+  its HTTP adapter or weakening the verified-viewer guard.
+
+### Commands and results
+
+- EVIDENCE: Under Node.js 22.23.1, `npm run typecheck` passed.
+- EVIDENCE: The focused route and server run passed 2 files and 37 tests.
+- EVIDENCE: `npm test` passed 13 test files and 261 tests.
+- EVIDENCE: `npm run build` and `git diff --check` passed.
+
+### Route and boundary proof
+
+- EVIDENCE: Tests proved registration of only `GET /api/users`,
+  `POST /api/export/timesheet`, and `POST /api/export/expenses`; no ticket route exists.
+- EVIDENCE: Signed-token tests covered missing, repeated, folded, malformed, expired, and incomplete
+  bearer tokens; exact admin enforcement; exact installation keys; missing, inactive, null-load,
+  wrong-workspace, deleted-during-work, and disabled-during-work installations.
+- EVIDENCE: Validation tests covered query rejection, plain and null-prototype objects, exact keys,
+  string values, the 128-code-point user boundary, strict ISO dates, and ordered dates.
+- EVIDENCE: Stable-error tests covered every application code and fixed message, numeric and string
+  SDK body codes, 401, 403, 429 precedence, other API failures, connection failures, SDK and raw
+  aborts, SDK timeouts, unrelated deadline lookalikes, and error-data non-disclosure.
+- EVIDENCE: Fake-timer tests proved distinct frozen request-local data, receipt-item,
+  receipt-phase, and overall reasons; absolute deadlines; the soft receipt cutoff; terminal raw
+  receipt aborts; no receipt timer for timesheets; and timer cleanup.
+- EVIDENCE: Concurrency tests proved one active export per workspace, two per process, no queue,
+  validation before admission, no admission for the users route, and release after every tested
+  build, collection, receipt, render, byte, response-construction, deletion, and timeout failure.
+- EVIDENCE: Response tests proved a `Uint8Array` body, exact byte length, the 50 MiB boundary,
+  security headers, ASCII fallback names, RFC 5987 UTF-8 names, request-header isolation, Unicode
+  caps, and removal of path, control, dot-sequence, and unpaired-surrogate attacks.
+
+### Coverage
+
+| Surface | Coverage | Missing proof |
+|---|---|---|
+| Viewer, admin, installation, and raw-header transport | REVIEWED | Live Clockify iframe token. |
+| Request validation and stable JSON errors | REVIEWED | Live upstream failure variants. |
+| Admission, deadlines, cleanup, and phase rechecks | REVIEWED | Multi-replica coordination is outside the one-replica contract. |
+| PDF response size, headers, and filenames | REVIEWED | Browser download through the live iframe. |
+| Iframe UI | NOT REVIEWED | PASS-05. |
+
+### Uncertainty
+
+- INFERENCE: PASS-04 returns either one complete bounded PDF or one stable JSON failure for the
+  reviewed one-replica contract.
+- RISK: Local signed tokens and injected Clockify dependencies do not prove the developer-workspace
+  iframe, live installation token, live upstream data, or browser download. PASS-05 and PASS-06
+  remain required.

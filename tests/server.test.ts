@@ -1,3 +1,4 @@
+import { connect } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import type Database from "better-sqlite3";
 import {
@@ -7,11 +8,36 @@ import {
   generateTestKeys,
   signTestToken,
 } from "@apet97/clockify-addon-sdk/testing";
-import { createApp } from "../src/server.js";
+import {
+  EXPENSE_EXPORT_API_PATH,
+  TIMESHEET_EXPORT_API_PATH,
+  USERS_API_PATH,
+} from "../src/api/routes.js";
+import { createAddonHttpServer, createApp } from "../src/server.js";
 
 let database: Database.Database | undefined;
 
 afterEach(() => database?.close());
+
+function sendRawRequest(port: number, request: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, "127.0.0.1");
+    let response = "";
+    socket.setEncoding("utf8");
+    socket.on("connect", () => socket.write(request));
+    socket.on("data", (chunk) => {
+      response += chunk;
+    });
+    socket.on("close", () => resolve(response));
+    socket.on("error", reject);
+  });
+}
+
+function responseJson(response: string): unknown {
+  const separator = response.indexOf("\r\n\r\n");
+  if (separator < 0) throw new Error("HTTP response has no header separator.");
+  return JSON.parse(response.slice(separator + 4));
+}
 
 describe("server skeleton", () => {
   it("serves a valid manifest and a database-backed health check", async () => {
@@ -32,10 +58,29 @@ describe("server skeleton", () => {
       path: "/component/sidebar",
       headers: {},
     });
+    const users = await app.addon.handle({
+      method: "GET",
+      path: USERS_API_PATH,
+      headers: {},
+    });
     expect(manifest.status).toBe(200);
     expect(manifest.body).toMatchObject({ schemaVersion: "1.5" });
     expect(health).toMatchObject({ status: 200, body: { status: "ok", database: "ok" } });
     expect(component.status).toBe(401);
+    expect(users).toMatchObject({
+      status: 401,
+      body: { code: "UNAUTHORIZED", error: "Authentication is required." },
+    });
+    expect(app.addon.getRegisteredRequests()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: USERS_API_PATH, method: "GET" }),
+        expect.objectContaining({ path: TIMESHEET_EXPORT_API_PATH, method: "POST" }),
+        expect.objectContaining({ path: EXPENSE_EXPORT_API_PATH, method: "POST" }),
+      ]),
+    );
+    expect(app.addon.getRegisteredRequests().some(({ path }) => path.includes("ticket"))).toBe(
+      false,
+    );
   });
 
   it("stores, disables, and deletes a signed installation", async () => {
@@ -106,5 +151,76 @@ describe("server skeleton", () => {
     );
     expect(deleted.status).toBe(204);
     expect(app.db.prepare("SELECT COUNT(*) FROM installations").pluck().get()).toBe(0);
+  });
+
+  it("rejects repeated raw Authorization lines before the SDK drops the duplicate", async () => {
+    const keys = await generateTestKeys();
+    const addonKey = "approval-pdf-export";
+    const app = await createApp(
+      {
+        port: 8790,
+        publicBaseUrl: "https://example.invalid",
+        clockifyParentOrigin: "https://developer.clockify.me",
+        databasePath: ":memory:",
+        addonKey,
+        tokenEncryptionKeyHex: "44".repeat(32),
+        logLevel: "error",
+      },
+      { publicKey: keys.publicKey },
+    );
+    database = app.db;
+    const token = await signTestToken(keys.privateKey, addonKey, {
+      workspaceId: "workspace-test",
+      addonId: "addon-test",
+      user: "viewer-test",
+      workspaceRole: "ADMIN",
+    });
+    const server = createAddonHttpServer(app.addon);
+
+    try {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        throw new Error("HTTP server did not expose a TCP address.");
+      }
+
+      const repeated = await sendRawRequest(
+        address.port,
+        [
+          `GET ${USERS_API_PATH} HTTP/1.1`,
+          "Host: localhost",
+          `aUtHoRiZaTiOn: Bearer ${token}`,
+          "AUTHORIZATION: Bearer dummy",
+          "Connection: close",
+          "",
+          "",
+        ].join("\r\n"),
+      );
+      expect(repeated).toMatch(/^HTTP\/1\.1 401 Unauthorized\r\n/);
+      expect(responseJson(repeated)).toEqual({
+        code: "UNAUTHORIZED",
+        error: "Authentication is required.",
+      });
+
+      const single = await sendRawRequest(
+        address.port,
+        [
+          `GET ${USERS_API_PATH} HTTP/1.1`,
+          "Host: localhost",
+          `Authorization: Bearer ${token}`,
+          "Connection: close",
+          "",
+          "",
+        ].join("\r\n"),
+      );
+      expect(responseJson(single)).toEqual({
+        code: "NOT_INSTALLED",
+        error: "This add-on is not installed.",
+      });
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error === undefined ? resolve() : reject(error)));
+      });
+    }
   });
 });

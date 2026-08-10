@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { IncomingMessage } from "node:http";
 import { fileURLToPath, pathToFileURL, URL as NodeURL } from "node:url";
 import {
   buildClockifySecurityHeaders,
@@ -15,6 +16,10 @@ import {
   type ClockifyPublicKeyInput,
 } from "@apet97/clockify-addon-sdk/clockify";
 import { createNodeHttpAddonServer } from "@apet97/clockify-addon-sdk/adapters/node";
+import {
+  registerExportRoutes,
+  type ExportRouteDependencies,
+} from "./api/routes.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import { createLogger } from "./log.js";
 import {
@@ -44,9 +49,36 @@ function staticText(path: string): string | undefined {
   }
 }
 
+export interface CreateAppOptions {
+  readonly publicKey?: ClockifyPublicKeyInput;
+  readonly routeDependencies?: Partial<ExportRouteDependencies>;
+}
+
+function restoreRepeatedAuthorizationValues(request: IncomingMessage): void {
+  const values: string[] = [];
+  for (let index = 0; index < request.rawHeaders.length; index += 2) {
+    if (request.rawHeaders[index]?.toLowerCase() !== "authorization") continue;
+    const value = request.rawHeaders[index + 1];
+    if (value !== undefined) values.push(value);
+  }
+  if (values.length <= 1) return;
+
+  const headers: Record<string, string | string[] | undefined> = request.headers;
+  headers.authorization = values;
+}
+
+export function createAddonHttpServer(
+  addon: Parameters<typeof createNodeHttpAddonServer>[0],
+  options: Parameters<typeof createNodeHttpAddonServer>[1] = {},
+): ReturnType<typeof createNodeHttpAddonServer> {
+  const server = createNodeHttpAddonServer(addon, options);
+  server.prependListener("request", restoreRepeatedAuthorizationValues);
+  return server;
+}
+
 export async function createApp(
   configOverride?: AppConfig,
-  options: { readonly publicKey?: ClockifyPublicKeyInput } = {},
+  options: CreateAppOptions = {},
 ) {
   const config = configOverride ?? loadConfig();
   buildClockifySecurityHeaders({ frameAncestors: [config.clockifyParentOrigin] });
@@ -135,6 +167,17 @@ export async function createApp(
     addon.registerComponent(descriptor, componentHandler);
   }
 
+  registerExportRoutes({
+    addon,
+    parser,
+    db,
+    installations,
+    logger,
+    ...(options.routeDependencies === undefined
+      ? {}
+      : { dependencies: options.routeDependencies }),
+  });
+
   addon.registerHandler(ICON_PATH, "GET", async () => ({
     status: 200,
     headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" },
@@ -174,7 +217,7 @@ export async function createApp(
 
 async function main(): Promise<void> {
   const app = await createApp();
-  createNodeHttpAddonServer(app.addon, {
+  createAddonHttpServer(app.addon, {
     onError: () => app.logger.error("HTTP adapter failed"),
   }).listen(app.config.port, () => {
     app.logger.info("server listening", { port: app.config.port });
