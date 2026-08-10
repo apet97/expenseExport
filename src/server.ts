@@ -154,14 +154,21 @@ export async function createApp(
         frameAncestors: [config.clockifyParentOrigin],
       });
     }
-    return createClockifyHtmlResponse(componentHtml(), {
-      frameAncestors: [config.clockifyParentOrigin],
-      contentSecurityPolicy: {
-        "script-src": ["'self'"],
-        "style-src": ["'self'"],
-        "connect-src": ["'self'"],
+    return createClockifyHtmlResponse(
+      componentHtml({
+        parentOrigin: config.clockifyParentOrigin,
+        ...(claims.theme === undefined ? {} : { theme: claims.theme }),
+        ...(claims.language === undefined ? {} : { language: claims.language }),
+      }),
+      {
+        frameAncestors: [config.clockifyParentOrigin],
+        contentSecurityPolicy: {
+          "script-src": ["'self'"],
+          "style-src": ["'self'"],
+          "connect-src": ["'self'"],
+        },
       },
-    });
+    );
   });
   for (const descriptor of componentDescriptors()) {
     addon.registerComponent(descriptor, componentHandler);

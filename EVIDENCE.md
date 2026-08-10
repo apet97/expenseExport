@@ -320,3 +320,65 @@ implementation passes.
 - RISK: Local signed tokens and injected Clockify dependencies do not prove the developer-workspace
   iframe, live installation token, live upstream data, or browser download. PASS-05 and PASS-06
   remain required.
+
+## PASS-05 — iframe export controls — 2026-08-10
+
+### Commands and results
+
+- EVIDENCE: Under Node.js 22.23.1, `npm run typecheck` passed.
+- EVIDENCE: The focused happy-dom and server run passed 2 files and 63 tests. The UI file passed
+  58 tests.
+- EVIDENCE: `npm test` passed 14 test files and 321 tests.
+- EVIDENCE: `npm run build` produced the external `dist/static/app.js` bundle at 267.6 kB and
+  copied the external stylesheet. `git diff --check` passed.
+- EVIDENCE: One concurrent full-suite run observed a transient failure in the existing collector
+  cancellation signal assertion. Its immediate isolated retry passed, the exact test then passed
+  10 consecutive isolated runs, and the root full-suite run passed. No collector file changed in
+  this pass.
+
+### Secure boot and bridge proof
+
+- EVIDENCE: Signed component context is escaped into `data-parent-origin`, `data-theme`, and
+  `data-language`. Tests proved the exact `DARK`/`DEFAULT` theme boundary and external-only script
+  and stylesheet markup with no inline script, style, or JSON block.
+- EVIDENCE: Happy-dom tests proved that startup accepts exactly one nonblank token, captures it,
+  removes every `auth_token` value, preserves the remaining query and hash, and exposes the cleaned
+  URL before bridge creation, API creation, or the first API call.
+- EVIDENCE: Tests proved exact parent-origin and window-source message checks through the SDK
+  bridge, closure-only token replacement, a 25-minute proactive refresh, a five-second on-demand
+  limit, and idempotent timer/subscription/bridge disposal on `pagehide`.
+
+### API, download, and screen proof
+
+- EVIDENCE: API tests proved same-origin relative paths, `cache: no-store`, one bearer header,
+  exactly one refresh-and-retry after the first 401, fixed reload handling after refresh failure or
+  a second 401, no retry for other failures, strict JSON media and R1 shape checks, and generic
+  handling of malformed or non-JSON failures.
+- EVIDENCE: Download tests proved PDF media enforcement before blob reading, UTF-8 `filename*`
+  precedence, quoted and unquoted ASCII names, exact safe fallbacks, unsafe-name rejection, one
+  hidden appended/clicked/removed anchor, and object-URL revocation after 1,000 milliseconds.
+- EVIDENCE: Fixed-clock tests proved every week and month preset for MONDAY and SUNDAY starts in
+  America/New_York and Asia/Tokyo, user-change recalculation, Custom preservation, viewer/first-user
+  selection, the empty-user state, capability notices, permanent expense-only disablement, shared
+  busy state, status cleanup, and `showToast("error", message)`.
+- EVIDENCE: Static guards and source review found no `innerHTML` assignment, token storage, cookie,
+  console, or `toastrPop` method call in the UI modules. All dynamic values use DOM creation and
+  `textContent`.
+
+### Coverage
+
+| Surface | Coverage | Missing proof |
+|---|---|---|
+| Escaped verified component context and external assets | REVIEWED | Live signed iframe claims. |
+| URL token cleanup and SDK bridge authority | REVIEWED | Live refresh message timing. |
+| Strict users API and direct PDF download | REVIEWED | Browser/network proof against the live server. |
+| Timezone presets, capability states, and busy cleanup | REVIEWED | Live user interaction and visual check. |
+| Developer workspace installation and exports | NOT REVIEWED | PASS-06. |
+
+### Uncertainty
+
+- INFERENCE: PASS-05 keeps the component token in memory only, removes it from browser history
+  before use, and creates downloads only for validated PDF responses.
+- RISK: Happy-dom, signed server fixtures, and the built bundle do not prove the real Clockify
+  parent bridge, CSP console, live refresh, or browser download. PASS-06 remains the required live
+  gate.

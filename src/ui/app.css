@@ -1,17 +1,160 @@
 :root {
-  color-scheme: light dark;
-  font-family: Inter, system-ui, sans-serif;
+  --background: #ffffff;
+  --surface: #f6f8fb;
+  --border: #d8dee8;
+  --text: #1f2937;
+  --muted: #5f6b7a;
+  --accent: #03a9f4;
+  --accent-text: #ffffff;
+  --notice: #744f00;
+  --notice-background: #fff7df;
+  --focus: #0077b6;
+  color-scheme: light;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+:root[data-clockify-theme="dark"] {
+  --background: #171b22;
+  --surface: #222832;
+  --border: #3a4351;
+  --text: #edf2f7;
+  --muted: #aab4c2;
+  --accent: #29b6f6;
+  --accent-text: #101419;
+  --notice: #f2ca6e;
+  --notice-background: #302a1f;
+  --focus: #62c9f7;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  padding: 24px;
+  padding: 20px;
+  background: var(--background);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 main {
-  max-width: 680px;
+  max-width: 720px;
 }
 
-p {
-  line-height: 1.5;
+h1 {
+  margin: 0 0 20px;
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.export-form {
+  display: grid;
+  gap: 16px;
+}
+
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+}
+
+.field > span {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+select,
+input,
+button {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+}
+
+select,
+input {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 9px;
+}
+
+button {
+  min-height: 40px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+button:disabled,
+select:disabled,
+input:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.date-fields[hidden] {
+  display: none;
+}
+
+.notices {
+  display: grid;
+  gap: 8px;
+}
+
+.notice {
+  margin: 0;
+  border: 1px solid var(--notice);
+  border-radius: 5px;
+  padding: 9px 11px;
+  background: var(--notice-background);
+  color: var(--notice);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.status {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--muted);
+}
+
+.fatal {
+  margin: 0;
+  color: var(--notice);
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  body {
+    padding: 14px;
+  }
+
+  .actions button {
+    width: 100%;
+  }
 }

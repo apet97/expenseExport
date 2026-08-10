@@ -14,6 +14,7 @@ import {
   USERS_API_PATH,
 } from "../src/api/routes.js";
 import { createAddonHttpServer, createApp } from "../src/server.js";
+import { componentHtml } from "../src/views.js";
 
 let database: Database.Database | undefined;
 
@@ -40,6 +41,37 @@ function responseJson(response: string): unknown {
 }
 
 describe("server skeleton", () => {
+  it("escapes component data attributes and accepts only the supported themes", () => {
+    const escaped = componentHtml({
+      parentOrigin: `https://clockify.example/?a=1&b=<tag>"'`,
+      theme: "DARK",
+      language: `EN<&>"'`,
+    });
+
+    expect(escaped).toContain(
+      'data-parent-origin="https://clockify.example/?a=1&amp;b=&lt;tag&gt;&quot;&#39;"',
+    );
+    expect(escaped).toContain('data-theme="DARK"');
+    expect(escaped).toContain('data-language="EN&lt;&amp;&gt;&quot;&#39;"');
+    expect(componentHtml({ parentOrigin: "https://clockify.example", theme: "dark" })).toContain(
+      'data-theme="DEFAULT"',
+    );
+    expect(componentHtml({ parentOrigin: "https://clockify.example", theme: "LIGHT" })).toContain(
+      'data-theme="DEFAULT"',
+    );
+  });
+
+  it("uses only external script and stylesheet resources in the component shell", () => {
+    const html = componentHtml({ parentOrigin: "https://developer.clockify.me" });
+
+    expect(html).toContain('<script src="/static/app.js"></script>');
+    expect(html).toContain('<link rel="stylesheet" href="/static/app.css">');
+    expect(html).not.toMatch(/<script(?:\s|>)(?![^>]*\bsrc=)/i);
+    expect(html).not.toMatch(/<style(?:\s|>)/i);
+    expect(html).not.toMatch(/\sstyle\s*=/i);
+    expect(html).not.toMatch(/<script[^>]+type=["']application\/json["']/i);
+  });
+
   it("serves a valid manifest and a database-backed health check", async () => {
     const app = await createApp({
       port: 8790,
@@ -110,6 +142,8 @@ describe("server skeleton", () => {
       addonId,
       user: "viewer-test",
       workspaceRole: "ADMIN",
+      theme: "DARK",
+      language: "SR_LATN",
     });
 
     const installed = await app.addon.handle(
@@ -125,6 +159,11 @@ describe("server skeleton", () => {
       createTestComponentRequest(componentToken, { path: "/component/sidebar" }),
     );
     expect(activeComponent.status).toBe(200);
+    expect(activeComponent.body).toEqual(
+      expect.stringContaining(
+        '<body data-parent-origin="https://developer.clockify.me" data-theme="DARK" data-language="SR_LATN">',
+      ),
+    );
 
     const disabled = await app.addon.handle(
       createTestLifecycleRequest(
