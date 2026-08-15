@@ -1,5 +1,5 @@
 import { connect } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
 import {
   buildInstalledPayload,
@@ -14,6 +14,7 @@ import {
   USERS_API_PATH,
 } from "../src/api/routes.js";
 import { createAddonHttpServer, createApp } from "../src/server.js";
+import { createLogger } from "../src/log.js";
 import { componentHtml } from "../src/views.js";
 
 let database: Database.Database | undefined;
@@ -41,6 +42,40 @@ function responseJson(response: string): unknown {
 }
 
 describe("server skeleton", () => {
+  it("redacts direct secret fields and JWT values from structured logs", () => {
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const jwt = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJmaXh0dXJlIn0.signature";
+
+    try {
+      createLogger("debug").error("API route failed", {
+        authorization: "Bearer authorization-fixture",
+        authToken: "installation-token-fixture",
+        apiKey: "api-key-fixture",
+        detail: `upstream ${jwt}`,
+        route: "POST /api/export/timesheet",
+        code: "UPSTREAM_FAILED",
+      });
+
+      const line = String(write.mock.calls[0]?.[0]);
+      expect(line).not.toContain("authorization-fixture");
+      expect(line).not.toContain("installation-token-fixture");
+      expect(line).not.toContain("api-key-fixture");
+      expect(line).not.toContain(jwt);
+      expect(JSON.parse(line)).toMatchObject({
+        level: "error",
+        message: "API route failed",
+        authorization: "[REDACTED]",
+        authToken: "[REDACTED]",
+        apiKey: "[REDACTED]",
+        detail: "upstream [REDACTED]",
+        route: "POST /api/export/timesheet",
+        code: "UPSTREAM_FAILED",
+      });
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it("escapes component data attributes and accepts only the supported themes", () => {
     const escaped = componentHtml({
       parentOrigin: `https://clockify.example/?a=1&b=<tag>"'`,
@@ -159,6 +194,21 @@ describe("server skeleton", () => {
       createTestComponentRequest(componentToken, { path: "/component/sidebar" }),
     );
     expect(activeComponent.status).toBe(200);
+    expect(activeComponent.headers).toMatchObject({
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+    });
+    const cspValue = activeComponent.headers?.["content-security-policy"];
+    const csp = typeof cspValue === "string" ? cspValue : cspValue?.join(";");
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).toContain("style-src 'self'");
+    expect(
+      csp
+        ?.split(";")
+        .map((directive) => directive.trim())
+        .filter((directive) => directive.startsWith("frame-ancestors ")),
+    ).toEqual(["frame-ancestors https://developer.clockify.me"]);
     expect(activeComponent.body).toEqual(
       expect.stringContaining(
         '<body data-parent-origin="https://developer.clockify.me" data-theme="DARK" data-language="SR_LATN">',

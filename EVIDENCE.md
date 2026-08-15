@@ -690,3 +690,56 @@ implementation passes.
 
 - RISK: This is developer-workspace proof only. It does not prove production deployment,
   Marketplace behavior, cross-workspace behavior, or removal of rejected Time Off request history.
+
+## PASS-07 — hardening and local release candidate — 2026-08-15
+
+### Contract review and added proof
+
+- EVIDENCE: Receipt work uses stable batches of four. Export admission permits one active export per
+  workspace and two active exports per process. The application adds no retry loop; the Clockify
+  client has its configured four read retries.
+- EVIDENCE: Existing abort tests prove that an unowned terminal abort remains terminal. A new mocked
+  client test proves that `X-RateLimit-Reset` delays a retry until its stated reset time. The prior
+  retry test already proves `Retry-After` handling.
+- EVIDENCE: A new logger test proves that direct Authorization, installation-token, API-key, and JWT
+  values are redacted. Route failures use the fixed message `API route failed` and the route,
+  stable code, stable status, and optional request identifier fields only.
+- EVIDENCE: Component response tests now assert `no-store`, `no-referrer`, `nosniff`, the exact
+  developer frame ancestor, and self-only `connect-src` and `style-src` rules. Existing UI tests
+  prove that `auth_token` is removed before API calls and that the UI has no browser token storage.
+- EVIDENCE: README now describes the finished product, limits, developer loop, local checks,
+  architecture, security rules, evidence location, and production prerequisites. It makes no
+  production or Marketplace claim.
+
+### Local release gate
+
+- EVIDENCE: Under Node.js 22.23.1, the exact add-on SDK 1.3.0 and Clockify SDK 5.0.0 installed with
+  `npm ci`. `npm ls --depth=0` contained the expected top-level package set.
+- EVIDENCE: Typecheck passed. The full suite passed 14 files and 324 tests. The production build
+  passed and produced the external browser bundle.
+- EVIDENCE: `npm audit --audit-level=high` reported zero vulnerabilities. Gitleaks scanned Git
+  history and `dist` with redaction enabled and reported no leak. `npm pack --dry-run` completed
+  without creating a package artifact. `git diff --check` passed.
+- EVIDENCE: An isolated no-hardlink clone used only the local repository as its `origin`. In that
+  clone, dependency installation, typecheck, the full test suite, build, and clean-status checks
+  passed. The temporary clone was moved to the system Trash.
+
+### Final coverage ledger
+
+| Surface | Coverage | Remaining limit |
+|---|---|---|
+| Collection, paging, rate limits, cancellation, and receipts | REVIEWED | Additional live API shapes. |
+| PDF layout, fonts, limits, and content rules | REVIEWED | Additional live long-text cases. |
+| Route authentication, headers, errors, deadlines, and admission | REVIEWED | Production infrastructure. |
+| Iframe token handling, API calls, downloads, and controls | REVIEWED | Other browsers and Clockify origins. |
+| Developer installation and final browser PDFs | REVIEWED | Production installation and Marketplace. |
+| Logging and secret handling | REVIEWED | Runtime log aggregation configuration. |
+| Cleanup | REVIEWED WITH RESIDUAL HISTORY | Clockify retains rejected Time Off request history. |
+
+### Release boundary
+
+- RESULT: This repository is a local developer-environment release candidate. It has no remote,
+  tag, deployment, production installation, or Marketplace publication.
+- RISK: Production remains blocked until the listed README prerequisites are supplied and a separate
+  production release plan proves them. The rejected Time Off request history from PASS-06 remains
+  visible in the developer workspace, although its automatic Time Off entry was removed.

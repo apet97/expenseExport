@@ -290,6 +290,48 @@ describe("buildClockifyClient", () => {
       expect(request.headers.get("X-Addon-Token")).toBe("addon-token-fixture");
     }
   });
+
+  it("uses X-RateLimit-Reset before retrying a read request", async () => {
+    const now = new Date("2026-10-25T12:00:00Z");
+    const resetAt = new Date(now.getTime() + 3_000);
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    let attempts = 0;
+    const fixture = createSdkFixture(() => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response("limited", {
+          status: 429,
+          headers: {
+            "X-RateLimit-Reset": String(Math.floor(resetAt.getTime() / 1_000)),
+          },
+        });
+      }
+      return jsonResponse([]);
+    });
+
+    try {
+      const pending = fixture.client.users.list({
+        workspaceId: WORKSPACE_ID,
+        status: "ALL",
+        page: 1,
+        "page-size": 200,
+        "include-roles": false,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(attempts).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.runAllTimersAsync();
+      await pending;
+
+      expect(attempts).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("strict response-aware pagination", () => {
