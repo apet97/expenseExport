@@ -488,3 +488,205 @@ implementation passes.
   that stopped the prior PASS-06 attempt.
 - RISK: The final developer-workspace iframe, five-scope matrix, both PDF downloads, each
   Clockify-to-PDF comparison, and cleanup proof must still be rerun under PASS-06.
+
+## PASS-06 stop — developer registration unavailable — 2026-08-15
+
+### Repeated start gate and environment proof
+
+- EVIDENCE: PASS-06 started from clean `main` at `3afbc29364f278c62ab2befa88a58c4ef36530ca`
+  (`fix: preserve browser fetch receiver`) with no remote. Node.js was 22.23.1, the exact locked
+  SDK versions were 1.3.0 and 5.0.0, and typecheck, build, and 14 test files / 322 tests passed.
+- EVIDENCE: The local installation table contained zero rows before live work. A scoped local
+  server and one quick tunnel each returned 200 health checks. A first nonpersistent process start
+  ended with its command shell; the repeated bounded foreground-session start proved both local and
+  tunnel health responses before browser work continued.
+
+### New external prerequisite stop
+
+- EVIDENCE: The authenticated developer workspace exposed one discoverable development add-on
+  install control, but it was disabled. No installation request, lifecycle callback, normal iframe
+  request, workspace mutation, test entity, or download occurred; the local table remained at zero
+  rows and the scoped server recorded zero lifecycle events.
+- EVIDENCE: The authenticated developer portal contained no existing registration matching this
+  product. Its available alternative opens a new external-add-on draft flow. Creating a new
+  registration is outside the approved reuse/update path and cannot be inferred under the explicit
+  no-publication boundary, so the draft was not saved.
+- RESULT: This is an environment/authority prerequisite, not a product defect. PASS-06 cannot
+  reach installation, the five-scope matrix, iframe dispatch, PDF downloads, or comparison proof
+  until the owner identifies an existing usable development registration or explicitly authorizes
+  creating a development-only registration and its allowed lifecycle.
+
+### Cleanup proof
+
+- EVIDENCE: The private cleanup ledger was created before the attempted reversible install path;
+  because the control was disabled, it recorded no successful external mutation. The scoped server,
+  tunnel, SQLite files and sidecars, key, logs, and ledger were removed from the workspace after
+  the zero-row and zero-listener checks. The removal was recoverable local cleanup; no private live
+  artifact remains under `app/var/`.
+
+### Uncertainty
+
+- RISK: No valid conclusion about the fixed iframe dispatch can be drawn from this attempt because
+  Clockify did not issue an installation or component request. The PASS-06 data/PDF proof and
+  PASS-07 remain unstarted.
+
+## PASS-06 resumed — direct developer-portal installation — 2026-08-15
+
+### Installation and component proof
+
+- EVIDENCE: The approved local preflight passed under Node.js 22.23.1 with exact add-on SDK 1.3.0
+  and Clockify SDK 5.0.0. Typecheck, 14 test files / 322 tests, and the production build passed.
+  The only worktree change was this sanitized PASS-06 evidence ledger.
+- EVIDENCE: A scoped local server and one temporary HTTPS tunnel each passed a health check. The
+  manifest was installed directly through the existing `developer.clockify.me` workspace Add-ons
+  page. No Marketplace page, listing, submission, publication, or production environment was
+  opened or changed.
+- EVIDENCE: The local installation table contained exactly one ACTIVE row. A read-only probe
+  decrypted that row and verified its required installation fields without printing a payload,
+  credential, identifier, URL, or token. The ignored cleanup ledger recorded the installation.
+- EVIDENCE: Both the Approvals tab component and the sidebar component loaded the finished export
+  UI. Each populated the user selector with 10 members. The visible Clockify URL contained no
+  `auth_token`, and the browser reported no CSP, mixed-content, cross-origin, or fetch-receiver
+  error.
+
+### Existing-data assessment
+
+- EVIDENCE: The installation-token collector confirmed that both Approvals and Expenses are
+  enabled. It found approved historical ranges, but none contained matching completed time entries
+  or expenses for the selected user.
+- EVIDENCE: A sanitized read-only scan of all 10 developer-workspace members found no existing
+  range with the PASS-06 requirements together: a completed REGULAR entry, TIME_OFF/TIMEOFF entry,
+  nonzero billable rate, cost rate when available, exact approved request, expense, and image
+  receipt.
+- RESULT: The final five-scope matrix, browser downloads, PDF-to-Clockify comparison, and PASS-07
+  cannot complete without temporary developer-workspace test entities or an owner-provided range.
+  No time entry, approval request, expense, receipt, or other workspace data was created or
+  changed during this attempt.
+
+### Cleanup after the existing-data stop
+
+- EVIDENCE: The development portal confirmed that the temporary add-on was absent after uninstall.
+  The server received its deletion lifecycle callback, and the local installation table contained
+  zero rows.
+- EVIDENCE: The scoped server and temporary tunnel stopped. Port 8790 had no listener. The ignored
+  database files, encryption key, cleanup ledger, and runtime logs were moved to the system Trash
+  after the zero-row check. No private live artifact remains under `app/var/`.
+
+## PASS-06 stop — developer workspace credentials rejected — 2026-08-15
+
+- EVIDENCE: The explicitly supplied developer-workspace API credential and workspace identifier
+  were present, nonblank, and free of whitespace. A bounded read-only preflight against the
+  developer API rejected the credential with HTTP 401 before any workspace read or write.
+- RESULT: No project, time entry, Time Off request, approval, expense, receipt, installation, or
+  other developer-workspace entity was created or changed. Product source remains unchanged.
+- REQUIRED EXTERNAL ACTION: Refresh the developer-workspace API credential in the task environment,
+  then rerun this PASS-06 data setup and proof path.
+
+## PASS-06 stop — developer API cannot create export fixtures — 2026-08-15
+
+### Explicit developer authorization and bounded setup
+
+- EVIDENCE: A newly supplied developer-workspace API credential was verified against the intended
+  developer workspace. The earlier task-environment credential remained rejected; no credential
+  value, identifier, URL, name, email, or response body is recorded here.
+- EVIDENCE: Read-only checks found active Time Off policies with automatic-entry configuration,
+  active projects, rated users, and no existing expense category. No existing range met the full
+  PASS-06 fixture requirements.
+- EVIDENCE: Before the first write, an ignored private cleanup ledger recorded each temporary
+  resource. The API created exactly one temporary expense category and one temporary project with a
+  project-level billable-rate fixture. No time entry, Time Off request, approval, expense, receipt,
+  add-on installation, or product-source change occurred.
+
+### Confirmed permission boundary and cleanup
+
+- EVIDENCE: The API rejected cross-user time-entry creation with HTTP 400. It then rejected
+  authenticated-user time-entry creation with HTTP 403. Both calls returned before a time-entry ID
+  existed; no blind retries or alternate write routes were used.
+- EVIDENCE: Clockify requires active disposable resources to be archived before deletion. The
+  temporary project and category followed that lifecycle, were deleted, and were absent from both
+  active and archived resource listings afterward.
+- RESULT: The supplied credential supports limited workspace metadata operations but cannot create
+  the completed regular entry required for a valid developer export fixture. PASS-06 cannot reach
+  Time Off, approval, expense/receipt, PDF, browser-download, comparison, or scope-matrix proof
+  with this credential alone.
+
+### Required external action
+
+- Provide a developer-workspace credential that can create completed time entries for its own user,
+  or provide an already complete, approved developer range with an image receipt. No Marketplace or
+  production action is required.
+
+### Developer-portal corroboration
+
+- EVIDENCE: The authenticated developer portal exposed the Timesheet and an existing billable
+  project with a nonzero project rate. Its selected row contained seven native duration inputs, but
+  the row was visibly marked as disabled by the portal. Standard duration input and blur/submit
+  attempts were discarded; no UI time entry was created.
+- RESULT: Both the API and the developer portal deny the time-entry write needed for the fixture.
+  The blocker is a developer-workspace permission/configuration boundary, not an add-on code path.
+
+## PASS-06 complete — self-scoped developer export proof — 2026-08-15
+
+### Corrected write boundary and fixture setup
+
+- EVIDENCE: The earlier generic time-entry route rejected a self write, but the documented
+  user-scoped route accepted one completed regular entry for the authenticated user. The entry
+  included every required Time Entry custom field, used a nonzero hourly rate, and was recorded in
+  the private cleanup ledger before later work continued.
+- EVIDENCE: One receipt expense, one approved Time Off request for a working day, and one approved
+  weekly Timesheet-and-Expense submission were created in the developer workspace. The Time Off
+  request generated one completed `TIME_OFF`/`TIMEOFF` entry. A second future Time Off request
+  confirmed the same request shape, but did not generate an entry before its start date.
+- INFERENCE: The earlier write stop was specific to the generic route, not to the supplied
+  developer credential. The self-scoped request is the valid boundary for this fixture.
+
+### Developer-portal installation and downloads
+
+- EVIDENCE: A scoped local server and one temporary HTTPS tunnel returned healthy responses. The
+  manifest was installed through the existing developer workspace Add-ons page only. No
+  Marketplace, publication, production, or registration action occurred.
+- EVIDENCE: The installation table contained one active row after installation. Both the Approvals
+  tab component and the sidebar component loaded the export controls and completed the authenticated
+  user-directory request.
+- EVIDENCE: The browser downloaded a valid one-page Timesheet PDF and a valid two-page Expense
+  PDF. Both files began with `%PDF`.
+
+### Live source-to-PDF comparison
+
+- EVIDENCE: The Timesheet PDF contained the completed regular duration, the completed automatic
+  Time Off duration, the computed hourly amount, the computed cost amount, and the exact Approved
+  approval context from the selected week.
+- EVIDENCE: The Expense PDF contained the source expense total, the exact Approved approval
+  context, and an accepted receipt appendix. The source expense had an image receipt.
+- EVIDENCE: The authenticated add-on flow completed workspace, user, approval, time-entry,
+  expense, and receipt reads with the manifest's five reviewed read scopes.
+- INFERENCE: The finished developer component reads the complete fixture and renders both product
+  PDFs through the browser download path.
+
+### Cleanup and residual history
+
+- EVIDENCE: The regular entry, automatic Time Off entry, expense, and temporary category were
+  absent from their user or category listings after cleanup. The approval request moved to
+  `WITHDRAWN_APPROVAL`.
+- EVIDENCE: Clockify rejected deletion of an already approved Time Off request. The two requests
+  were changed to `REJECTED`; their automatic entry was then absent. The rejected request history
+  remains visible because this API exposes no deletion path after approval.
+- EVIDENCE: The add-on was uninstalled through the developer portal. The delete lifecycle left zero
+  installation rows. The scoped server and tunnel stopped, the test port had no listener, and the
+  private cleanup ledger, database files, encryption key, and browser PDFs were moved to the system
+  Trash. The pre-existing `var/review-pdfs` directory was preserved.
+
+### Scope and remaining limits
+
+| Surface | Coverage | Remaining limit |
+|---|---|---|
+| Developer add-on install, lifecycle, and both components | REVIEWED | Other developer workspaces. |
+| Five-scope live collection and receipt download | REVIEWED | Production installation token behavior. |
+| Timesheet and expense browser downloads | REVIEWED | Other browsers and larger live ranges. |
+| Regular, Time Off, approval, expense, rate, and receipt PDF values | REVIEWED | Additional data shapes and currencies. |
+| Cleanup | REVIEWED WITH RESIDUAL HISTORY | Clockify retains rejected Time Off request history. |
+
+### Uncertainty
+
+- RISK: This is developer-workspace proof only. It does not prove production deployment,
+  Marketplace behavior, cross-workspace behavior, or removal of rejected Time Off request history.
