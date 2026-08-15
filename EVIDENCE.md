@@ -382,3 +382,109 @@ implementation passes.
 - RISK: Happy-dom, signed server fixtures, and the built bundle do not prove the real Clockify
   parent bridge, CSP console, live refresh, or browser download. PASS-06 remains the required live
   gate.
+
+## PASS-06 stop — browser fetch invocation — 2026-08-10
+
+### Start gate and lifecycle proof
+
+- EVIDENCE: The pass started from clean `main` at `79598aa73f42550732ebdb94ad6c342e9f1c4c79`
+  (`feat: add iframe export controls`) with no remote. Node.js was 22.23.1, add-on SDK was exactly
+  1.3.0, Clockify SDK was exactly 5.0.0, and the installation table initially contained zero rows.
+- EVIDENCE: The rolling local gate passed typecheck, 14 test files and 321 tests, and the build
+  before live work. The local server and one quick tunnel returned 200 health responses; the
+  tunnel hostname and configured values were kept out of this file.
+- EVIDENCE: The final schema 1.5 manifest installed in the developer workspace. The local database
+  contained exactly one ACTIVE row, and a read-only probe confirmed that its encrypted payload
+  decrypted and had the required installation shape without printing any payload value.
+- EVIDENCE: One disable operation changed that row to INACTIVE and one enable operation restored it
+  to ACTIVE. The server received both fixed status-update lifecycle messages.
+
+### Smallest reproducible product defect
+
+- EVIDENCE: Chrome 151 loaded the external component HTML, stylesheet, script, and icon with 200
+  responses. The one-screen form rendered, but its status became the fixed `The request failed.`
+  message and the user selector remained empty.
+- EVIDENCE: A sanitized request counter observed zero normal `GET /api/users` requests from the
+  application. The same loaded iframe, using the same captured viewer token without printing or
+  persisting it, then performed a direct same-origin `GET /api/users` and received 200
+  `application/json`. The response passed the strict public shape check, contained 10 users, and
+  reported both Approvals and Expenses capabilities. No token, URL query, ID, name, email, body,
+  or installation payload was printed or stored in this evidence.
+- EVIDENCE: A minimal Chrome runtime probe reproduced the client call form. Assigning the native
+  function as `{ fetchImpl: fetch }` and calling `environment.fetchImpl(...)` threw a `TypeError`
+  classified as `Illegal invocation`; calling bare `fetch(...)` for the same page returned an HTTP
+  response. The built client stores native `fetch` in `src/ui/api.ts` and invokes it through the
+  environment property, then converts the thrown value to the fixed generic API error before any
+  request is sent.
+- RESULT: This is a product defect at the live browser boundary, not an installation, route,
+  viewer-token, capability, or upstream-data failure. PASS-06 stopped under its explicit rule.
+  No product source or test was changed. The five-scope matrix, both browser downloads, and the
+  Clockify-to-PDF comparison were not run and remain unproved. An updated reviewed plan is required
+  before fixing the UI client and repeating PASS-06.
+
+### Cleanup proof
+
+- EVIDENCE: The ignored cleanup ledger contained only the installation and its reversible status
+  change; no time entry, approval, expense, or receipt was created or modified.
+- EVIDENCE: The add-on was enabled before uninstall. The server received the fixed installation
+  deletion message, a refreshed Add-ons view contained zero matching product rows, and the local
+  installation table contained zero rows.
+- EVIDENCE: The ledger recorded the installation as deleted and verified absent, while the status
+  change remained restored and verified active before uninstall. Only after those checks passed
+  was the private ledger deleted.
+- EVIDENCE: The scoped app server and tunnel were stopped. Port 8790 had no listener and no quick
+  tunnel process still targeted it. The live environment file, SQLite database and sidecars,
+  encryption key, helper scripts, and browser captures were deleted; the synthetic PASS-03 review
+  PDFs were retained as ignored local artifacts.
+
+### Coverage
+
+| Surface | Coverage | Missing proof |
+|---|---|---|
+| Exact SDK versions, install, decryptability, ACTIVE, disable, enable, uninstall | REVIEWED | None for the exercised lifecycle. |
+| Real iframe assets and authenticated users route | PARTIALLY REVIEWED | Normal UI dispatch is blocked by the native-fetch invocation defect. |
+| Final five-scope installation-token matrix | NOT REVIEWED | Stopped before this step. |
+| Browser PDF downloads and exact Clockify comparison | NOT REVIEWED | Stopped before this step. |
+
+### Uncertainty
+
+- INFERENCE: Binding or otherwise preserving the native fetch receiver should allow the browser
+  client to reach the already working authenticated route, but no remedy was implemented or tested
+  because PASS-06 does not authorize product fixes.
+- RISK: The release candidate definition is not met. Live S2 data, receipts, both final PDFs, and
+  every value-by-value UI comparison remain open until an updated plan authorizes the fix and a
+  complete PASS-06 rerun.
+
+## PASS-05R — browser fetch receiver recovery — 2026-08-15
+
+### Reproduction and correction
+
+- EVIDENCE: The reviewed plan now records the narrow PASS-05R recovery and makes
+  `fix: preserve browser fetch receiver` the rolling predecessor for PASS-06.
+- EVIDENCE: Before the source change, a receiver-sensitive default-fetch test failed: it threw
+  `Illegal invocation`, the client converted that value to the fixed generic API error, and the
+  users request did not resolve. The test did not inject a fetch implementation.
+- EVIDENCE: The correction binds only the default browser `fetch` to `globalThis`; an injected
+  `fetchImpl` still follows the existing unmodified injection path. The receiver-sensitive test
+  now reaches the relative `GET /api/users` request, observes the global receiver, and verifies
+  the existing no-store and single-Authorization-header contract.
+
+### Commands and results
+
+- EVIDENCE: Under Node.js 22.23.1, `npm run typecheck` passed.
+- EVIDENCE: `npx vitest run tests/ui.test.ts` passed 1 file and 59 tests.
+- EVIDENCE: `npm test` passed 14 files and 322 tests.
+- EVIDENCE: `npm run build` passed, produced the external `dist/static/app.js` bundle at
+  267.6 kB, and `git diff --check` passed.
+
+### Coverage and uncertainty
+
+| Surface | Coverage | Missing proof |
+|---|---|---|
+| Default browser fetch receiver and injected-fetch seam | REVIEWED | Real iframe network dispatch. |
+| Developer workspace installation and exports | PARTIALLY REVIEWED | Complete repeated PASS-06 matrix, downloads, comparisons, and cleanup. |
+
+- INFERENCE: The regression test and minimal receiver binding address the exact browser-call form
+  that stopped the prior PASS-06 attempt.
+- RISK: The final developer-workspace iframe, five-scope matrix, both PDF downloads, each
+  Clockify-to-PDF comparison, and cleanup proof must still be rerun under PASS-06.

@@ -249,7 +249,7 @@ interface ResolvedEnvironment {
 
 function resolveEnvironment(options: ExportApiOptions): ResolvedEnvironment {
   return {
-    fetchImpl: options.fetchImpl ?? fetch,
+    fetchImpl: options.fetchImpl ?? fetch.bind(globalThis),
     document: options.document ?? document,
     url: options.url ?? URL,
     setTimeoutImpl:

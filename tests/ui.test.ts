@@ -519,6 +519,24 @@ describe("API response validation and authorization", () => {
     });
   });
 
+  it("preserves the default browser fetch receiver for the users request", async () => {
+    let receiver: unknown;
+    const defaultFetch = vi.fn(function (this: unknown): Promise<Response> {
+      receiver = this;
+      if (receiver !== globalThis) throw new TypeError("Illegal invocation");
+      return Promise.resolve(jsonResponse(USERS_RESPONSE));
+    });
+    vi.stubGlobal("fetch", defaultFetch);
+
+    await expect(createExportApi(tokenAuthority()).loadUsers()).resolves.toEqual(USERS_RESPONSE);
+    expect(receiver).toBe(globalThis);
+    expect(defaultFetch).toHaveBeenCalledWith("/api/users", {
+      method: "GET",
+      cache: "no-store",
+      headers: { Authorization: "Bearer initial-token" },
+    });
+  });
+
   it("refreshes and retries exactly once on the first 401", async () => {
     let current = "old-token";
     const auth: TokenAuthorityHandle = {
