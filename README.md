@@ -13,6 +13,9 @@ projects, or approvals.
 - Creates an Expense PDF with expense totals and accepted PNG or JPEG receipt appendices.
 - Uses the workspace default currency for expense totals.
 - Uses the selected user's time zone and week-start setting for date ranges.
+- Shows the resolved date range formatted for the user's language, validates custom ranges inline,
+  and shows export progress, the downloaded file name, and an error banner with a Retry action.
+- Follows the Clockify light or dark theme.
 - Rejects unsupported or incomplete source data. It does not return a partial export.
 
 ## Architecture and security

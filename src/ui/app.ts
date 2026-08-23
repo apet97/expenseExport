@@ -7,6 +7,7 @@ import {
 import {
   REQUEST_FAILED_MESSAGE,
   RELOAD_MESSAGE,
+  WEEK_STARTS,
   createExportApi,
   type ExportApi,
   type ExportKind,
@@ -19,6 +20,7 @@ import {
   type AppBridge,
   type TokenAuthority,
 } from "./bridge.js";
+import { formatDateRange } from "./format.js";
 
 export type DatePreset =
   | "this-week"
@@ -65,6 +67,14 @@ interface Screen {
   readonly status: HTMLParagraphElement;
   readonly approvalNotice: HTMLParagraphElement;
   readonly expenseNotice: HTMLParagraphElement;
+  readonly rangeDisplay: HTMLParagraphElement;
+  readonly dateError: HTMLParagraphElement;
+  readonly exportError: HTMLDivElement;
+  readonly exportErrorText: HTMLSpanElement;
+  readonly retryButton: HTMLButtonElement;
+  readonly skeleton: HTMLDivElement;
+  readonly startField: HTMLLabelElement;
+  readonly endField: HTMLLabelElement;
 }
 
 const APPROVAL_NOTICE =
@@ -90,25 +100,6 @@ export function readAuthToken(target: TokenWindow): string {
   return token;
 }
 
-function weekStartDay(weekStart: ExportUser["weekStart"]): number {
-  switch (weekStart) {
-    case "MONDAY":
-      return 1;
-    case "TUESDAY":
-      return 2;
-    case "WEDNESDAY":
-      return 3;
-    case "THURSDAY":
-      return 4;
-    case "FRIDAY":
-      return 5;
-    case "SATURDAY":
-      return 6;
-    case "SUNDAY":
-      return 7;
-  }
-}
-
 /** Resolves an inclusive calendar range in the selected user's timezone. */
 export function resolvePreset(
   preset: Exclude<DatePreset, "custom">,
@@ -118,7 +109,8 @@ export function resolvePreset(
   const today = now.toZonedDateTimeISO(user.timeZone).toPlainDate();
 
   if (preset === "this-week" || preset === "last-week") {
-    const offset = (today.dayOfWeek - weekStartDay(user.weekStart) + 7) % 7;
+    const weekStartDay = WEEK_STARTS.indexOf(user.weekStart) + 1;
+    const offset = (today.dayOfWeek - weekStartDay + 7) % 7;
     const thisWeekStart = today.subtract({ days: offset });
     const start =
       preset === "last-week" ? thisWeekStart.subtract({ days: 7 }) : thisWeekStart;
@@ -152,18 +144,48 @@ function createField(
   const wrapper = document.createElement("label");
   wrapper.className = "field";
   const text = document.createElement("span");
+  text.className = "field-label";
   text.textContent = label;
   wrapper.append(text, control);
   return wrapper;
 }
 
 function createScreen(document: Document, root: HTMLElement): Screen {
+  const pageHeader = document.createElement("header");
+  pageHeader.className = "page-header";
+  const pageIcon = document.createElement("span");
+  pageIcon.className = "page-icon";
+  pageIcon.setAttribute("aria-hidden", "true");
+  const pageHeading = document.createElement("div");
+  pageHeading.className = "page-heading";
   const title = document.createElement("h1");
   title.textContent = "Timesheet & Expense PDF Export";
+  const subtitle = document.createElement("p");
+  subtitle.className = "page-subtitle";
+  subtitle.textContent = "Export timesheets and expenses as PDF reports.";
+  pageHeading.append(title, subtitle);
+  pageHeader.append(pageIcon, pageHeading);
 
   const form = document.createElement("form");
-  form.className = "export-form";
+  form.className = "card is-loading";
   form.setAttribute("aria-busy", "true");
+
+  const cardHeader = document.createElement("div");
+  cardHeader.className = "card-header";
+  const sectionLabel = document.createElement("h2");
+  sectionLabel.className = "section-label";
+  sectionLabel.textContent = "Report settings";
+  cardHeader.append(sectionLabel);
+
+  const skeleton = document.createElement("div");
+  skeleton.id = "loading-skeleton";
+  skeleton.className = "skeleton-group";
+  skeleton.setAttribute("aria-hidden", "true");
+  for (let index = 0; index < 3; index += 1) {
+    const row = document.createElement("div");
+    row.className = "skeleton-row";
+    skeleton.append(row);
+  }
 
   const selectors = document.createElement("div");
   selectors.className = "field-grid";
@@ -183,10 +205,15 @@ function createScreen(document: Document, root: HTMLElement): Screen {
   );
   preset.value = "this-week";
   preset.disabled = true;
-  selectors.append(createField(document, "User", user), createField(document, "Dates", preset));
+  selectors.append(createField(document, "User", user), createField(document, "Period", preset));
+
+  const rangeDisplay = document.createElement("p");
+  rangeDisplay.id = "date-range-display";
+  rangeDisplay.className = "date-range";
+  rangeDisplay.hidden = true;
 
   const dates = document.createElement("div");
-  dates.className = "field-grid date-fields";
+  dates.className = "field-grid";
   const startDate = document.createElement("input");
   startDate.id = "start-date";
   startDate.type = "date";
@@ -195,10 +222,15 @@ function createScreen(document: Document, root: HTMLElement): Screen {
   endDate.id = "end-date";
   endDate.type = "date";
   endDate.disabled = true;
-  dates.append(
-    createField(document, "Start date", startDate),
-    createField(document, "End date", endDate),
-  );
+  const startField = createField(document, "Start date", startDate);
+  const endField = createField(document, "End date", endDate);
+  dates.append(startField, endField);
+
+  const dateError = document.createElement("p");
+  dateError.id = "date-error";
+  dateError.className = "field-error";
+  dateError.textContent = INVALID_DATES_MESSAGE;
+  dateError.hidden = true;
 
   const notices = document.createElement("div");
   notices.className = "notices";
@@ -214,20 +246,39 @@ function createScreen(document: Document, root: HTMLElement): Screen {
   expenseNotice.hidden = true;
   notices.append(approvalNotice, expenseNotice);
 
+  const cardBody = document.createElement("div");
+  cardBody.className = "card-body";
+  cardBody.append(skeleton, selectors, rangeDisplay, dates, dateError, notices);
+
   const actions = document.createElement("div");
   actions.className = "actions";
   const timesheetButton = document.createElement("button");
   timesheetButton.id = "timesheet-button";
   timesheetButton.type = "submit";
-  timesheetButton.className = "primary";
+  timesheetButton.className = "btn btn-primary";
   timesheetButton.textContent = "Download timesheet PDF";
   timesheetButton.disabled = true;
   const expenseButton = document.createElement("button");
   expenseButton.id = "expense-button";
   expenseButton.type = "button";
+  expenseButton.className = "btn btn-secondary";
   expenseButton.textContent = "Download expenses PDF";
   expenseButton.disabled = true;
   actions.append(timesheetButton, expenseButton);
+
+  const exportError = document.createElement("div");
+  exportError.id = "export-error";
+  exportError.className = "error-banner";
+  exportError.setAttribute("role", "alert");
+  exportError.hidden = true;
+  const exportErrorText = document.createElement("span");
+  exportErrorText.className = "error-banner-text";
+  const retryButton = document.createElement("button");
+  retryButton.id = "retry-button";
+  retryButton.type = "button";
+  retryButton.className = "btn btn-link";
+  retryButton.textContent = "Retry";
+  exportError.append(exportErrorText, retryButton);
 
   const status = document.createElement("p");
   status.id = "status";
@@ -236,8 +287,12 @@ function createScreen(document: Document, root: HTMLElement): Screen {
   status.setAttribute("aria-live", "polite");
   status.textContent = "Loading workspace users.";
 
-  form.append(selectors, dates, notices, actions, status);
-  root.replaceChildren(title, form);
+  const cardFooter = document.createElement("div");
+  cardFooter.className = "card-footer";
+  cardFooter.append(actions, exportError, status);
+
+  form.append(cardHeader, cardBody, cardFooter);
+  root.replaceChildren(pageHeader, form);
 
   return {
     root,
@@ -251,6 +306,14 @@ function createScreen(document: Document, root: HTMLElement): Screen {
     status,
     approvalNotice,
     expenseNotice,
+    rangeDisplay,
+    dateError,
+    exportError,
+    exportErrorText,
+    retryButton,
+    skeleton,
+    startField,
+    endField,
   };
 }
 
@@ -260,8 +323,16 @@ function renderFatal(document: Document, message: string): void {
   const notice = document.createElement("p");
   notice.className = "fatal";
   notice.setAttribute("role", "alert");
+  notice.tabIndex = -1;
   notice.textContent = message;
   root.replaceChildren(notice);
+  notice.focus();
+}
+
+function finishLoading(screen: Screen): void {
+  screen.skeleton.hidden = true;
+  screen.form.classList.remove("is-loading");
+  screen.form.setAttribute("aria-busy", "false");
 }
 
 function safeMessage(error: unknown): string {
@@ -274,24 +345,20 @@ function selectedUser(screen: Screen, users: readonly ExportUser[]): ExportUser 
   return users.find(({ id }) => id === screen.user.value);
 }
 
-function currentSelection(screen: Screen): ExportSelection {
+/** Reads the date inputs as an inclusive range, or undefined when they are blank or reversed. */
+function readDateRange(screen: Screen): DateRange | undefined {
   try {
     const startDate = Temporal.PlainDate.from(screen.startDate.value);
     const endDate = Temporal.PlainDate.from(screen.endDate.value);
-    if (Temporal.PlainDate.compare(startDate, endDate) > 0) {
-      throw new Error(INVALID_DATES_MESSAGE);
-    }
-    return {
-      userId: screen.user.value,
-      startDate: startDate.toString(),
-      endDate: endDate.toString(),
-    };
+    if (Temporal.PlainDate.compare(startDate, endDate) > 0) return undefined;
+    return { startDate: startDate.toString(), endDate: endDate.toString() };
   } catch {
-    throw new Error(INVALID_DATES_MESSAGE);
+    return undefined;
   }
 }
 
 function populateUsers(screen: Screen, response: UsersResponse, now: Temporal.Instant): void {
+  finishLoading(screen);
   screen.user.replaceChildren();
   for (const item of response.users) {
     screen.user.append(createOption(screen.root.ownerDocument, item.id, item.name));
@@ -311,7 +378,6 @@ function populateUsers(screen: Screen, response: UsersResponse, now: Temporal.In
     screen.endDate.disabled = true;
     screen.timesheetButton.disabled = true;
     screen.expenseButton.disabled = true;
-    screen.form.setAttribute("aria-busy", "false");
     screen.status.textContent = NO_USERS_MESSAGE;
     return;
   }
@@ -325,7 +391,6 @@ function populateUsers(screen: Screen, response: UsersResponse, now: Temporal.In
   screen.endDate.value = range.endDate;
   screen.timesheetButton.disabled = false;
   screen.expenseButton.disabled = !response.capabilities.expenses;
-  screen.form.setAttribute("aria-busy", "false");
   screen.status.textContent = "";
 }
 
@@ -337,57 +402,131 @@ function installScreenBehavior(
   now: Temporal.Instant,
 ): void {
   let busy = false;
+  let range = readDateRange(screen);
+  let lastKind: ExportKind | undefined;
+  const locale = screen.root.ownerDocument.documentElement.lang || "en";
 
-  function setBusy(value: boolean): void {
-    busy = value;
-    screen.form.setAttribute("aria-busy", value ? "true" : "false");
-    screen.timesheetButton.disabled = value || response.users.length === 0;
+  function syncControls(): void {
+    const noUsers = response.users.length === 0;
+    const datesValid = range !== undefined;
+    screen.form.setAttribute("aria-busy", busy ? "true" : "false");
+    screen.timesheetButton.disabled = busy || noUsers || !datesValid;
     screen.expenseButton.disabled =
-      value || response.users.length === 0 || !response.capabilities.expenses;
+      busy || noUsers || !datesValid || !response.capabilities.expenses;
+    screen.retryButton.disabled = busy;
+  }
+
+  function validateDates(): void {
+    range = readDateRange(screen);
+    const valid = range !== undefined;
+    screen.dateError.hidden = valid;
+    for (const [input, field] of [
+      [screen.startDate, screen.startField],
+      [screen.endDate, screen.endField],
+    ] as const) {
+      if (valid) {
+        input.removeAttribute("aria-invalid");
+        input.removeAttribute("aria-describedby");
+        field.classList.remove("is-invalid");
+      } else {
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-describedby", "date-error");
+        field.classList.add("is-invalid");
+      }
+    }
+  }
+
+  function updateRangeDisplay(): void {
+    const text =
+      range === undefined
+        ? undefined
+        : formatDateRange(range.startDate, range.endDate, locale);
+    screen.rangeDisplay.hidden = text === undefined;
+    screen.rangeDisplay.textContent = text ?? "";
   }
 
   function updatePreset(): void {
     const custom = screen.preset.value === "custom";
     screen.startDate.disabled = !custom;
     screen.endDate.disabled = !custom;
-    if (custom) return;
+    if (response.users.length === 0) {
+      syncControls();
+      return;
+    }
 
-    const user = selectedUser(screen, response.users);
-    if (user === undefined) return;
-    const range = resolvePreset(
-      screen.preset.value as Exclude<DatePreset, "custom">,
-      user,
-      now,
-    );
-    screen.startDate.value = range.startDate;
-    screen.endDate.value = range.endDate;
+    if (!custom) {
+      const user = selectedUser(screen, response.users);
+      if (user !== undefined) {
+        const range = resolvePreset(
+          screen.preset.value as Exclude<DatePreset, "custom">,
+          user,
+          now,
+        );
+        screen.startDate.value = range.startDate;
+        screen.endDate.value = range.endDate;
+      }
+    }
+    validateDates();
+    updateRangeDisplay();
+    syncControls();
+  }
+
+  function onDateInput(): void {
+    validateDates();
+    updateRangeDisplay();
+    syncControls();
   }
 
   async function download(kind: ExportKind): Promise<void> {
-    if (busy) return;
-    setBusy(true);
+    if (busy || range === undefined) return;
+    const selection: ExportSelection = { userId: screen.user.value, ...range };
+    busy = true;
+    lastKind = kind;
+    const button = kind === "timesheet" ? screen.timesheetButton : screen.expenseButton;
+    const label = button.textContent ?? "";
+    screen.exportError.hidden = true;
+    button.classList.add("is-loading");
+    button.textContent = "Preparing…";
+    screen.status.classList.remove("status-success", "status-error");
     screen.status.textContent = "Preparing the PDF.";
+    syncControls();
+    let failed = false;
     try {
-      const selection = currentSelection(screen);
-      if (kind === "timesheet") await api.downloadTimesheet(selection);
-      else await api.downloadExpenses(selection);
-      screen.status.textContent = "The PDF download has started.";
+      const filename =
+        kind === "timesheet"
+          ? await api.downloadTimesheet(selection)
+          : await api.downloadExpenses(selection);
+      screen.status.classList.add("status-success");
+      screen.status.textContent = `Downloaded ${filename}.`;
     } catch (error) {
+      failed = true;
       const message = safeMessage(error);
+      screen.status.classList.add("status-error");
       screen.status.textContent = message;
+      screen.exportErrorText.textContent = message;
+      screen.exportError.hidden = false;
       appBridge.bridge.showToast("error", message);
     } finally {
-      setBusy(false);
+      button.classList.remove("is-loading");
+      button.textContent = label;
+      busy = false;
+      syncControls();
+      if (failed) screen.retryButton.focus();
     }
   }
 
   screen.user.addEventListener("change", updatePreset);
   screen.preset.addEventListener("change", updatePreset);
+  screen.startDate.addEventListener("input", onDateInput);
+  screen.endDate.addEventListener("input", onDateInput);
   screen.form.addEventListener("submit", (event) => {
     event.preventDefault();
     void download("timesheet");
   });
   screen.expenseButton.addEventListener("click", () => void download("expenses"));
+  screen.retryButton.addEventListener("click", () => {
+    if (lastKind !== undefined) void download(lastKind);
+  });
 
   updatePreset();
 }
@@ -448,8 +587,9 @@ export async function boot(options: BootOptions): Promise<() => void> {
     installScreenBehavior(screen, response, api, appBridge, now);
   } catch (error) {
     const message = safeMessage(error);
+    finishLoading(screen);
+    screen.status.classList.add("status-error");
     screen.status.textContent = message;
-    screen.form.setAttribute("aria-busy", "false");
     screen.timesheetButton.disabled = true;
     screen.expenseButton.disabled = true;
     appBridge.bridge.showToast("error", message);

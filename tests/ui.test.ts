@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Temporal } from "@js-temporal/polyfill";
 import type {
@@ -64,8 +64,8 @@ interface AppBridge {
 }
 interface ExportApi {
   loadUsers(): Promise<UsersResponse>;
-  downloadTimesheet(selection: ExportSelection): Promise<void>;
-  downloadExpenses(selection: ExportSelection): Promise<void>;
+  downloadTimesheet(selection: ExportSelection): Promise<string>;
+  downloadExpenses(selection: ExportSelection): Promise<string>;
 }
 
 type Element = HappyElement;
@@ -108,14 +108,22 @@ let setupBridge: (
   parentOrigin: string,
   initialToken: string,
 ) => AppBridge;
+let formatDateRange: (
+  startDate: string,
+  endDate: string,
+  locale: string,
+) => string | undefined;
 
 beforeAll(async () => {
   const appPath = "../src/ui/" + "app.js";
   const apiPath = "../src/ui/" + "api.js";
   const bridgePath = "../src/ui/" + "bridge.js";
+  const formatPath = "../src/ui/" + "format.js";
   const appModule = (await import(/* @vite-ignore */ appPath)) as Record<string, any>;
   const apiModule = (await import(/* @vite-ignore */ apiPath)) as Record<string, any>;
   const bridgeModule = (await import(/* @vite-ignore */ bridgePath)) as Record<string, any>;
+  const formatModule = (await import(/* @vite-ignore */ formatPath)) as Record<string, any>;
+  formatDateRange = formatModule.formatDateRange;
   boot = appModule.boot;
   readAuthToken = appModule.readAuthToken;
   resolvePreset = appModule.resolvePreset;
@@ -269,8 +277,8 @@ function appDoubles(response: UsersResponse = USERS_RESPONSE): {
   });
   const appBridge: AppBridge = { bridge, auth, dispose };
   const loadUsers = vi.fn(async () => response);
-  const downloadTimesheet = vi.fn(async () => undefined);
-  const downloadExpenses = vi.fn(async () => undefined);
+  const downloadTimesheet = vi.fn(async () => "timesheet.pdf");
+  const downloadExpenses = vi.fn(async () => "expenses.pdf");
   return {
     appBridge,
     bridge,
@@ -683,6 +691,21 @@ describe("PDF filename and download contract", () => {
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:download-1");
   });
 
+  it("resolves the served download filename to the caller", async () => {
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const fetchImpl = vi.fn(async () =>
+      pdfResponse("attachment; filename*=UTF-8''timesheet-%C5%BDeljko.pdf"),
+    );
+    const api = createExportApi(tokenAuthority(), {
+      fetchImpl,
+      document,
+      url: { createObjectURL: vi.fn(() => "blob:download-2"), revokeObjectURL: vi.fn() },
+      setTimeoutImpl: vi.fn(),
+    });
+
+    await expect(api.downloadTimesheet(SELECTION)).resolves.toBe("timesheet-Željko.pdf");
+  });
+
   it("rejects a non-PDF success before creating a download", async () => {
     const createObjectURL = vi.fn();
     const fetchImpl = vi.fn(async () => pdfResponse(undefined, "text/html"));
@@ -779,6 +802,25 @@ describe("calendar presets", () => {
   });
 });
 
+describe("date range formatting", () => {
+  it("formats an inclusive range with medium dates in the requested locale", () => {
+    expect(formatDateRange("2026-02-23", "2026-03-01", "en")).toBe(
+      "Feb 23, 2026 – Mar 1, 2026",
+    );
+  });
+
+  it("returns undefined when either date is invalid", () => {
+    expect(formatDateRange("", "2026-03-01", "en")).toBeUndefined();
+    expect(formatDateRange("2026-02-23", "not-a-date", "en")).toBeUndefined();
+  });
+
+  it("falls back to English for an invalid locale tag", () => {
+    expect(formatDateRange("2026-02-23", "2026-03-01", "invalid locale!!")).toBe(
+      "Feb 23, 2026 – Mar 1, 2026",
+    );
+  });
+});
+
 describe("one-screen behavior", () => {
   it("selects the viewer, falls back to the first user, and handles an empty directory", async () => {
     const viewer = appDoubles();
@@ -847,12 +889,12 @@ describe("one-screen behavior", () => {
     const doubles = appDoubles();
     doubles.downloadTimesheet.mockImplementation(
       () =>
-        new Promise<void>((_resolve, reject) => {
+        new Promise<string>((_resolve, reject) => {
           rejectExport = reject;
         }),
     );
     const dispose = await bootWith(doubles);
-    const form = document.querySelector(".export-form") as HTMLFormElement | null;
+    const form = document.querySelector("form.card") as HTMLFormElement | null;
     expect(form).not.toBeNull();
     const timesheet = element<HTMLButtonElement>("timesheet-button");
     const expense = element<HTMLButtonElement>("expense-button");
@@ -878,6 +920,170 @@ describe("one-screen behavior", () => {
     dispose();
   });
 
+  it("shows a localized date range that follows preset, user, and custom input changes", async () => {
+    const doubles = appDoubles();
+    const dispose = await bootWith(doubles);
+    const range = element("date-range-display");
+    expect(range.hidden).toBe(false);
+    expect(range.textContent).toBe("Feb 23, 2026 – Mar 1, 2026");
+
+    const user = element<HTMLSelectElement>("user-select");
+    user.value = SUNDAY_USER.id;
+    user.dispatchEvent(new window.Event("change"));
+    expect(range.textContent).toBe("Mar 1, 2026 – Mar 7, 2026");
+
+    const preset = element<HTMLSelectElement>("preset-select");
+    preset.value = "custom";
+    preset.dispatchEvent(new window.Event("change"));
+    const start = element<HTMLInputElement>("start-date");
+    const end = element<HTMLInputElement>("end-date");
+    start.value = "2025-12-20";
+    start.dispatchEvent(new window.Event("input"));
+    end.value = "2025-12-25";
+    end.dispatchEvent(new window.Event("input"));
+    expect(range.textContent).toBe("Dec 20, 2025 – Dec 25, 2025");
+    dispose();
+  });
+
+  it("flags an invalid custom range inline and disables exports until corrected", async () => {
+    const doubles = appDoubles();
+    const dispose = await bootWith(doubles);
+    const preset = element<HTMLSelectElement>("preset-select");
+    preset.value = "custom";
+    preset.dispatchEvent(new window.Event("change"));
+    const start = element<HTMLInputElement>("start-date");
+    const end = element<HTMLInputElement>("end-date");
+    start.value = "2026-03-10";
+    start.dispatchEvent(new window.Event("input"));
+    end.value = "2026-03-01";
+    end.dispatchEvent(new window.Event("input"));
+
+    const dateError = element("date-error");
+    expect(dateError.hidden).toBe(false);
+    expect(dateError.textContent).toBe("Select a valid inclusive date range.");
+    expect(element("date-range-display").hidden).toBe(true);
+    expect(element<HTMLButtonElement>("timesheet-button").disabled).toBe(true);
+    expect(element<HTMLButtonElement>("expense-button").disabled).toBe(true);
+    expect(start.getAttribute("aria-invalid")).toBe("true");
+    expect(end.getAttribute("aria-describedby")).toBe("date-error");
+
+    end.value = "2026-03-20";
+    end.dispatchEvent(new window.Event("input"));
+    expect(dateError.hidden).toBe(true);
+    expect(element("date-range-display").hidden).toBe(false);
+    expect(element<HTMLButtonElement>("timesheet-button").disabled).toBe(false);
+    expect(element<HTMLButtonElement>("expense-button").disabled).toBe(false);
+    expect(start.getAttribute("aria-invalid")).toBeNull();
+    dispose();
+  });
+
+  it("keeps the expense export disabled after date correction when the capability is unavailable", async () => {
+    const doubles = appDoubles({
+      ...USERS_RESPONSE,
+      capabilities: { approvals: true, expenses: false },
+    });
+    const dispose = await bootWith(doubles);
+    const preset = element<HTMLSelectElement>("preset-select");
+    preset.value = "custom";
+    preset.dispatchEvent(new window.Event("change"));
+    const end = element<HTMLInputElement>("end-date");
+    end.value = "2020-01-01";
+    end.dispatchEvent(new window.Event("input"));
+    expect(element<HTMLButtonElement>("timesheet-button").disabled).toBe(true);
+
+    end.value = "2026-03-10";
+    end.dispatchEvent(new window.Event("input"));
+    expect(element<HTMLButtonElement>("timesheet-button").disabled).toBe(false);
+    expect(element<HTMLButtonElement>("expense-button").disabled).toBe(true);
+    dispose();
+  });
+
+  it("shows a spinner while exporting and names the downloaded file on success", async () => {
+    const doubles = appDoubles();
+    let resolveExport: ((value: string) => void) | undefined;
+    doubles.downloadTimesheet.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveExport = resolve;
+        }),
+    );
+    const dispose = await bootWith(doubles);
+    const timesheet = element<HTMLButtonElement>("timesheet-button");
+    timesheet.click();
+    await settle();
+    expect(timesheet.classList.contains("is-loading")).toBe(true);
+    expect(timesheet.textContent).toBe("Preparing…");
+
+    resolveExport?.("timesheet-2026.pdf");
+    await settle();
+    expect(timesheet.classList.contains("is-loading")).toBe(false);
+    expect(timesheet.textContent).toBe("Download timesheet PDF");
+    expect(element("status").textContent).toBe("Downloaded timesheet-2026.pdf.");
+
+    element<HTMLButtonElement>("expense-button").click();
+    await settle();
+    expect(element("status").textContent).toBe("Downloaded expenses.pdf.");
+    dispose();
+  });
+
+  it("offers a retry after a failed export and hides the banner during the retry", async () => {
+    const doubles = appDoubles();
+    doubles.downloadTimesheet.mockRejectedValueOnce(
+      new ExportApiError("The request failed."),
+    );
+    let resolveRetry: ((value: string) => void) | undefined;
+    doubles.downloadTimesheet.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveRetry = resolve;
+        }),
+    );
+    const dispose = await bootWith(doubles);
+    element<HTMLButtonElement>("timesheet-button").click();
+    await settle();
+    const banner = element("export-error");
+    expect(banner.hidden).toBe(false);
+    expect(banner.getAttribute("role")).toBe("alert");
+    expect(banner.textContent).toContain("The request failed.");
+    expect(element("status").textContent).toBe("The request failed.");
+    expect(document.activeElement).toBe(element("retry-button"));
+
+    element<HTMLButtonElement>("retry-button").click();
+    await settle();
+    expect(banner.hidden).toBe(true);
+    expect(doubles.downloadTimesheet).toHaveBeenCalledTimes(2);
+    expect(doubles.downloadTimesheet.mock.calls[1]).toEqual(
+      doubles.downloadTimesheet.mock.calls[0],
+    );
+
+    resolveRetry?.("retry.pdf");
+    await settle();
+    expect(banner.hidden).toBe(true);
+    expect(element("status").textContent).toBe("Downloaded retry.pdf.");
+    dispose();
+  });
+
+  it("hides the loading skeleton after successful, empty, and failed boots", async () => {
+    const success = appDoubles();
+    const disposeSuccess = await bootWith(success);
+    expect(element("loading-skeleton").hidden).toBe(true);
+    expect(element("loading-skeleton").getAttribute("aria-hidden")).toBe("true");
+    expect(document.querySelector("form.card")?.classList.contains("is-loading")).toBe(false);
+    disposeSuccess();
+
+    const empty = appDoubles({ ...USERS_RESPONSE, users: [] });
+    const disposeEmpty = await bootWith(empty);
+    expect(element("loading-skeleton").hidden).toBe(true);
+    disposeEmpty();
+
+    const failed = appDoubles();
+    failed.loadUsers.mockRejectedValueOnce(new ExportApiError("The request failed."));
+    const disposeFailed = await bootWith(failed);
+    expect(element("loading-skeleton").hidden).toBe(true);
+    expect(element("status").textContent).toBe("The request failed.");
+    disposeFailed();
+  });
+
   it("disposes bridge state on pagehide", async () => {
     const doubles = appDoubles();
     const dispose = await bootWith(doubles);
@@ -890,7 +1096,11 @@ describe("one-screen behavior", () => {
 
 describe("static UI safety guards", () => {
   it("does not use innerHTML, token storage, cookies, logs, or a toastrPop method", () => {
-    const source = ["app.ts", "api.ts", "bridge.ts"]
+    const files = readdirSync(join(process.cwd(), "src", "ui")).filter((file) =>
+      file.endsWith(".ts"),
+    );
+    expect(files).toEqual(expect.arrayContaining(["app.ts", "api.ts", "bridge.ts", "format.ts"]));
+    const source = files
       .map((file) => readFileSync(join(process.cwd(), "src", "ui", file), "utf8"))
       .join("\n");
 

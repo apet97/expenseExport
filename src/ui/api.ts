@@ -7,7 +7,8 @@ const USERS_PATH = "/api/users";
 const TIMESHEET_PATH = "/api/export/timesheet";
 const EXPENSES_PATH = "/api/export/expenses";
 
-const WEEK_STARTS = [
+/** Clockify week-start names in ISO weekday order (Monday = 1). */
+export const WEEK_STARTS = [
   "MONDAY",
   "TUESDAY",
   "WEDNESDAY",
@@ -56,8 +57,8 @@ export class ExportApiError extends Error {
 
 export interface ExportApi {
   loadUsers(): Promise<UsersResponse>;
-  downloadTimesheet(selection: ExportSelection): Promise<void>;
-  downloadExpenses(selection: ExportSelection): Promise<void>;
+  downloadTimesheet(selection: ExportSelection): Promise<string>;
+  downloadExpenses(selection: ExportSelection): Promise<string>;
 }
 
 export interface ObjectUrlApi {
@@ -160,13 +161,7 @@ async function parseJson(response: Response): Promise<unknown> {
 
 async function throwResponseError(response: Response): Promise<never> {
   if (normalizeMediaType(response.headers.get("content-type")) === "application/json") {
-    let body: unknown;
-    try {
-      const text = await response.text();
-      body = JSON.parse(text) as unknown;
-    } catch {
-      throw responseError(REQUEST_FAILED_MESSAGE, response);
-    }
+    const body = await parseJson(response);
     if (isRecord(body) && typeof body.code === "string" && typeof body.error === "string") {
       throw responseError(body.error, response, body.code);
     }
@@ -236,8 +231,7 @@ export function safeDownloadFallback(
   kind: ExportKind,
   selection: ExportSelection,
 ): string {
-  const prefix = kind === "timesheet" ? "timesheet" : "expenses";
-  return `${prefix}-${selection.startDate}-to-${selection.endDate}.pdf`;
+  return `${kind}-${selection.startDate}-to-${selection.endDate}.pdf`;
 }
 
 interface ResolvedEnvironment {
@@ -347,7 +341,7 @@ async function downloadExport(
   auth: TokenAuthority,
   kind: ExportKind,
   selection: ExportSelection,
-): Promise<void> {
+): Promise<string> {
   const path = kind === "timesheet" ? TIMESHEET_PATH : EXPENSES_PATH;
   const response = await fetchAuthorized(environment, auth, path, "POST", selection);
   if (!response.ok) return throwResponseError(response);
@@ -367,6 +361,7 @@ async function downloadExport(
     fallback,
   );
   triggerDownload(environment, blob, filename);
+  return filename;
 }
 
 export function createExportApi(
