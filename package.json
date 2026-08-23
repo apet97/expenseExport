@@ -9,8 +9,8 @@
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && mkdir -p dist/static && esbuild src/ui/app.ts --bundle --outfile=dist/static/app.js --format=iife --target=es2020 && cp src/ui/app.css dist/static/app.css",
-    "start": "node dist/server.js",
-    "dev": "npm run build && node dist/server.js",
+    "start": "node dist/main.js",
+    "dev": "npm run build && node dist/main.js",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json",
     "test": "vitest run"
   },

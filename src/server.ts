@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
-import { fileURLToPath, pathToFileURL, URL as NodeURL } from "node:url";
+import { fileURLToPath, URL as NodeURL } from "node:url";
 import {
   buildClockifySecurityHeaders,
   createClockifyAesGcmTokenCodec,
@@ -217,20 +217,4 @@ export async function createApp(
   });
 
   return { addon, config, db, installations, logger };
-}
-
-async function main(): Promise<void> {
-  const app = await createApp();
-  createAddonHttpServer(app.addon, {
-    onError: () => app.logger.error("HTTP adapter failed"),
-  }).listen(app.config.port, () => {
-    app.logger.info("server listening", { port: app.config.port });
-  });
-}
-
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((error: unknown) => {
-    process.stderr.write(`${error instanceof Error ? error.message : "Server failed."}\n`);
-    process.exitCode = 1;
-  });
 }
