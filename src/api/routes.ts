@@ -13,6 +13,7 @@ import {
   type ClockifySignatureParser,
 } from "@apet97/clockify-addon-sdk/clockify";
 import { ClockifyApiTimeoutError } from "clockify-sdk-ts-115";
+import type { ClockifyClient } from "clockify-sdk-ts-115/create-client";
 import {
   ClockifyAbortError,
   getErrorCode,
@@ -29,7 +30,7 @@ import {
   downloadExpenseReceipts,
 } from "../clockify/collect.js";
 import { AppError, type AppErrorCode } from "../domain/errors.js";
-import type { ReceiptResult, Selection } from "../domain/model.js";
+import type { ReceiptResult, Selection, UserDirectory } from "../domain/model.js";
 import { parseCalendarDate } from "../domain/time.js";
 import type { Logger } from "../log.js";
 import { renderExpensePdf } from "../pdf/expenses.js";
@@ -75,6 +76,16 @@ export interface ExportRouteDependencies {
   readonly renderExpensePdf: typeof renderExpensePdf;
 }
 
+export const defaultExportDependencies: ExportRouteDependencies = {
+  buildClient: buildClockifyClient,
+  collectUserDirectory,
+  collectTimesheetData,
+  collectExpenseMetadata,
+  downloadExpenseReceipts,
+  renderTimesheetPdf,
+  renderExpensePdf,
+};
+
 export interface ExportRouteAddon {
   registerHandler(path: string, method: string, handler: RequestHandler): void;
 }
@@ -85,7 +96,7 @@ export interface ExportRouteContext {
   readonly db: Database.Database;
   readonly installations: ClockifyInstallationStore;
   readonly logger: Logger;
-  readonly dependencies?: Partial<ExportRouteDependencies> | undefined;
+  readonly dependencies: ExportRouteDependencies;
 }
 
 type ExportKind = "timesheet" | "expenses";
@@ -93,21 +104,6 @@ type ViewerHandler = (
   request: AddonRequest,
   viewer: Viewer,
 ) => AddonResponse | Promise<AddonResponse>;
-
-function resolveDependencies(
-  overrides: Partial<ExportRouteDependencies> | undefined,
-): ExportRouteDependencies {
-  return {
-    buildClient: overrides?.buildClient ?? buildClockifyClient,
-    collectUserDirectory: overrides?.collectUserDirectory ?? collectUserDirectory,
-    collectTimesheetData: overrides?.collectTimesheetData ?? collectTimesheetData,
-    collectExpenseMetadata: overrides?.collectExpenseMetadata ?? collectExpenseMetadata,
-    downloadExpenseReceipts:
-      overrides?.downloadExpenseReceipts ?? downloadExpenseReceipts,
-    renderTimesheetPdf: overrides?.renderTimesheetPdf ?? renderTimesheetPdf,
-    renderExpensePdf: overrides?.renderExpensePdf ?? renderExpensePdf,
-  };
-}
 
 function errorResponse(error: AppError): AddonResponse {
   return createClockifyJsonResponse(
@@ -242,37 +238,49 @@ function assertInstallationStillActive(context: ExportRouteContext, viewer: View
   }
 }
 
-function createDeadlineTimer(
-  controller: AbortController,
-  reason: Error,
-  deadlineAt: number,
-): NodeJS.Timeout {
-  const timer = setTimeout(
-    () => controller.abort(reason),
-    Math.max(0, deadlineAt - Date.now()),
-  );
-  timer.unref?.();
-  return timer;
+interface Deadline {
+  /** Frozen per-request reason; deadline ownership is decided by identity, never by message. */
+  readonly reason: Error;
+  readonly deadlineAt: number;
+  readonly signal: AbortSignal;
+  /** Arms the timer. Call as the first statement of the try block whose finally calls clear(). */
+  start(): void;
+  /** Aborts with the own reason once the wall clock passes the deadline. Never throws. */
+  expire(): void;
+  /** expire(), then rethrow whatever aborted this deadline. */
+  check(): void;
+  clear(): void;
 }
 
-function abortIfExpired(
-  controller: AbortController,
-  reason: Error,
-  deadlineAt: number,
-): void {
-  if (!controller.signal.aborted && Date.now() >= deadlineAt) {
-    controller.abort(reason);
-  }
+function createDeadline(name: string, deadlineAt: number): Deadline {
+  const reason = Object.freeze(new Error(name));
+  const controller = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const expire = (): void => {
+    if (!controller.signal.aborted && Date.now() >= deadlineAt) controller.abort(reason);
+  };
+  return {
+    reason,
+    deadlineAt,
+    signal: controller.signal,
+    start() {
+      if (timer !== undefined) return;
+      timer = setTimeout(() => controller.abort(reason), Math.max(0, deadlineAt - Date.now()));
+      timer.unref?.();
+    },
+    expire,
+    check() {
+      expire();
+      if (controller.signal.aborted) throw controller.signal.reason;
+    },
+    clear() {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    },
+  };
 }
 
-function throwIfAborted(signal: AbortSignal): void {
-  if (signal.aborted) throw signal.reason;
-}
-
-function throwOwnedDeadline(
-  error: unknown,
-  reasons: readonly Error[],
-): never {
+function throwOwnedDeadline(error: unknown, reasons: readonly Error[]): never {
   if (reasons.some((reason) => error === reason)) {
     throw new AppError("EXPORT_TIMEOUT", { cause: error });
   }
@@ -345,27 +353,22 @@ async function handleUsers(
   request: AddonRequest,
   viewer: Viewer,
   context: ExportRouteContext,
-  dependencies: ExportRouteDependencies,
 ): Promise<AddonResponse> {
   assertAdmin(viewer);
   const installation = await loadInstallation(context, viewer);
   assertNoQuery(request);
 
-  const dataDeadlineReason = Object.freeze(new Error("DATA_DEADLINE"));
-  const dataController = new AbortController();
-  const deadlineAt = Date.now() + DATA_TIMEOUT_MS;
-  const timer = createDeadlineTimer(dataController, dataDeadlineReason, deadlineAt);
+  const data = createDeadline("DATA_DEADLINE", Date.now() + DATA_TIMEOUT_MS);
   try {
-    const client = dependencies.buildClient(installation);
-    abortIfExpired(dataController, dataDeadlineReason, deadlineAt);
-    throwIfAborted(dataController.signal);
-    const directory = await dependencies.collectUserDirectory(
+    data.start();
+    const client = context.dependencies.buildClient(installation);
+    data.check();
+    const directory = await context.dependencies.collectUserDirectory(
       client,
       viewer.workspaceId,
-      dataController.signal,
+      data.signal,
     );
-    abortIfExpired(dataController, dataDeadlineReason, deadlineAt);
-    throwIfAborted(dataController.signal);
+    data.check();
     assertInstallationStillActive(context, viewer);
     return createClockifyJsonResponse({
       viewerUserId: viewer.userId,
@@ -381,10 +384,110 @@ async function handleUsers(
       },
     });
   } catch (error) {
-    return throwOwnedDeadline(error, [dataDeadlineReason]);
+    return throwOwnedDeadline(error, [data.reason]);
   } finally {
-    clearTimeout(timer);
+    data.clear();
   }
+}
+
+/** Everything an export branch needs after the shared admission and directory phase. */
+interface ExportRun {
+  readonly viewer: Viewer;
+  readonly selection: Selection;
+  readonly client: ClockifyClient;
+  readonly directory: UserDirectory;
+  readonly overall: Deadline;
+  readonly data: Deadline;
+  readonly metadataSignal: AbortSignal;
+  readonly admittedAt: number;
+  readonly renderOptions: {
+    readonly generatedAt: string;
+    readonly signal: AbortSignal;
+    readonly deadlineAt: number;
+  };
+}
+
+async function handleTimesheetExport(
+  context: ExportRouteContext,
+  run: ExportRun,
+): Promise<AddonResponse> {
+  const { dependencies } = context;
+  const { viewer, selection, client, directory, overall, data, metadataSignal } = run;
+
+  const bundle = await dependencies.collectTimesheetData(
+    client,
+    viewer.workspaceId,
+    directory,
+    selection,
+    metadataSignal,
+  );
+  overall.check();
+  data.check();
+  data.clear();
+  assertInstallationStillActive(context, viewer);
+
+  const bytes = await dependencies.renderTimesheetPdf(bundle, run.renderOptions);
+  overall.check();
+  ensurePdfSize(bytes);
+  assertInstallationStillActive(context, viewer);
+  return pdfResponse(bytes, "timesheet", selection, bundle.user.name);
+}
+
+async function handleExpenseExport(
+  context: ExportRouteContext,
+  run: ExportRun,
+): Promise<AddonResponse> {
+  const { dependencies } = context;
+  const { viewer, selection, client, directory, overall, data, metadataSignal } = run;
+  if (!directory.capabilities.expenses) throw new AppError("FEATURE_UNAVAILABLE");
+
+  const bundle = await dependencies.collectExpenseMetadata(
+    client,
+    viewer.workspaceId,
+    directory,
+    selection,
+    metadataSignal,
+  );
+  overall.check();
+  data.check();
+  data.clear();
+  assertInstallationStillActive(context, viewer);
+
+  // The receipt phase is a soft cutoff: once it passes, remaining receipts are omitted
+  // from the PDF rather than failing the export. Only the overall deadline is terminal here.
+  const receiptPhase = createDeadline(
+    "RECEIPT_PHASE_DEADLINE",
+    run.admittedAt + RECEIPT_PHASE_TIMEOUT_MS,
+  );
+  let receipts: readonly ReceiptResult[];
+  try {
+    receiptPhase.start();
+    receiptPhase.expire();
+    receipts = await dependencies.downloadExpenseReceipts(
+      client,
+      viewer.workspaceId,
+      bundle.receiptReferences,
+      AbortSignal.any([overall.signal, receiptPhase.signal]),
+      receiptPhase.reason,
+    );
+  } catch (error) {
+    if (error !== receiptPhase.reason) throw error;
+    receipts = bundle.receiptReferences.map((reference) => ({
+      status: "omitted" as const,
+      reference,
+      reason: "Receipt omitted because the receipt phase timed out.",
+    }));
+  } finally {
+    receiptPhase.clear();
+  }
+  overall.check();
+  assertInstallationStillActive(context, viewer);
+
+  const bytes = await dependencies.renderExpensePdf(bundle, receipts, run.renderOptions);
+  overall.check();
+  ensurePdfSize(bytes);
+  assertInstallationStillActive(context, viewer);
+  return pdfResponse(bytes, "expenses", selection, bundle.user.name);
 }
 
 async function handleExport(
@@ -392,7 +495,6 @@ async function handleExport(
   request: AddonRequest,
   viewer: Viewer,
   context: ExportRouteContext,
-  dependencies: ExportRouteDependencies,
   acquireAdmission: (workspaceId: string) => () => void,
 ): Promise<AddonResponse> {
   assertAdmin(viewer);
@@ -402,163 +504,52 @@ async function handleExport(
   const releaseAdmission = acquireAdmission(viewer.workspaceId);
 
   const admittedAt = Date.now();
-  const dataDeadlineAt = admittedAt + DATA_TIMEOUT_MS;
-  const receiptPhaseDeadlineAt = admittedAt + RECEIPT_PHASE_TIMEOUT_MS;
-  const overallDeadlineAt = admittedAt + OVERALL_TIMEOUT_MS;
-  const dataDeadlineReason = Object.freeze(new Error("DATA_DEADLINE"));
-  const receiptPhaseDeadlineReason = Object.freeze(
-    new Error("RECEIPT_PHASE_DEADLINE"),
-  );
-  const overallDeadlineReason = Object.freeze(new Error("OVERALL_DEADLINE"));
-  const dataController = new AbortController();
-  const receiptPhaseController = new AbortController();
-  const overallController = new AbortController();
-  let dataTimer: NodeJS.Timeout | undefined;
-  let receiptTimer: NodeJS.Timeout | undefined;
-  let overallTimer: NodeJS.Timeout | undefined;
-
+  const overall = createDeadline("OVERALL_DEADLINE", admittedAt + OVERALL_TIMEOUT_MS);
+  const data = createDeadline("DATA_DEADLINE", admittedAt + DATA_TIMEOUT_MS);
   try {
-    const metadataSignal = AbortSignal.any([
-      overallController.signal,
-      dataController.signal,
-    ]);
-    const receiptSignal =
-      kind === "expenses"
-        ? AbortSignal.any([
-            overallController.signal,
-            receiptPhaseController.signal,
-          ])
-        : undefined;
-    dataTimer = createDeadlineTimer(
-      dataController,
-      dataDeadlineReason,
-      dataDeadlineAt,
-    );
-    if (receiptSignal !== undefined) {
-      receiptTimer = createDeadlineTimer(
-        receiptPhaseController,
-        receiptPhaseDeadlineReason,
-        receiptPhaseDeadlineAt,
-      );
-    }
-    overallTimer = createDeadlineTimer(
-      overallController,
-      overallDeadlineReason,
-      overallDeadlineAt,
-    );
-    const client = dependencies.buildClient(installation);
-    abortIfExpired(overallController, overallDeadlineReason, overallDeadlineAt);
-    abortIfExpired(dataController, dataDeadlineReason, dataDeadlineAt);
-    throwIfAborted(metadataSignal);
-    const directory = await dependencies.collectUserDirectory(
+    data.start();
+    overall.start();
+    const metadataSignal = AbortSignal.any([overall.signal, data.signal]);
+    const client = context.dependencies.buildClient(installation);
+    overall.check();
+    data.check();
+    const directory = await context.dependencies.collectUserDirectory(
       client,
       viewer.workspaceId,
       metadataSignal,
     );
-    abortIfExpired(overallController, overallDeadlineReason, overallDeadlineAt);
-    abortIfExpired(dataController, dataDeadlineReason, dataDeadlineAt);
-    throwIfAborted(metadataSignal);
+    overall.check();
+    data.check();
     assertInstallationStillActive(context, viewer);
 
-    if (kind === "expenses" && !directory.capabilities.expenses) {
-      throw new AppError("FEATURE_UNAVAILABLE");
-    }
-
-    if (kind === "timesheet") {
-      const bundle = await dependencies.collectTimesheetData(
-        client,
-        viewer.workspaceId,
-        directory,
-        selection,
-        metadataSignal,
-      );
-      abortIfExpired(overallController, overallDeadlineReason, overallDeadlineAt);
-      abortIfExpired(dataController, dataDeadlineReason, dataDeadlineAt);
-      throwIfAborted(metadataSignal);
-      clearTimeout(dataTimer);
-      assertInstallationStillActive(context, viewer);
-      abortIfExpired(overallController, overallDeadlineReason, overallDeadlineAt);
-      throwIfAborted(overallController.signal);
-      const bytes = await dependencies.renderTimesheetPdf(bundle, {
-        generatedAt: new Date(admittedAt).toISOString(),
-        signal: overallController.signal,
-        deadlineAt: overallDeadlineAt,
-      });
-      abortIfExpired(overallController, overallDeadlineReason, overallDeadlineAt);
-      throwIfAborted(overallController.signal);
-      ensurePdfSize(bytes);
-      assertInstallationStillActive(context, viewer);
-      return pdfResponse(bytes, kind, selection, bundle.user.name);
-    }
-
-    const bundle = await dependencies.collectExpenseMetadata(
-      client,
-      viewer.workspaceId,
-      directory,
+    const run: ExportRun = {
+      viewer,
       selection,
+      client,
+      directory,
+      overall,
+      data,
       metadataSignal,
-    );
-    abortIfExpired(overallController, overallDeadlineReason, overallDeadlineAt);
-    abortIfExpired(dataController, dataDeadlineReason, dataDeadlineAt);
-    throwIfAborted(metadataSignal);
-    clearTimeout(dataTimer);
-    assertInstallationStillActive(context, viewer);
-
-    abortIfExpired(overallController, overallDeadlineReason, overallDeadlineAt);
-    abortIfExpired(
-      receiptPhaseController,
-      receiptPhaseDeadlineReason,
-      receiptPhaseDeadlineAt,
-    );
-    throwIfAborted(overallController.signal);
-    if (receiptSignal === undefined) throw new AppError("INTERNAL_ERROR");
-    let receipts: readonly ReceiptResult[];
-    try {
-      receipts = await dependencies.downloadExpenseReceipts(
-        client,
-        viewer.workspaceId,
-        bundle.receiptReferences,
-        receiptSignal,
-        receiptPhaseDeadlineReason,
-      );
-    } catch (error) {
-      if (error !== receiptPhaseDeadlineReason) throw error;
-      receipts = bundle.receiptReferences.map((reference) => ({
-        status: "omitted" as const,
-        reference,
-        reason: "Receipt omitted because the receipt phase timed out.",
-      }));
-    }
-    abortIfExpired(overallController, overallDeadlineReason, overallDeadlineAt);
-    throwIfAborted(overallController.signal);
-    clearTimeout(receiptTimer);
-    assertInstallationStillActive(context, viewer);
-
-    const bytes = await dependencies.renderExpensePdf(bundle, receipts, {
-      generatedAt: new Date(admittedAt).toISOString(),
-      signal: overallController.signal,
-      deadlineAt: overallDeadlineAt,
-    });
-    abortIfExpired(overallController, overallDeadlineReason, overallDeadlineAt);
-    throwIfAborted(overallController.signal);
-    ensurePdfSize(bytes);
-    assertInstallationStillActive(context, viewer);
-    return pdfResponse(bytes, kind, selection, bundle.user.name);
+      admittedAt,
+      renderOptions: {
+        generatedAt: new Date(admittedAt).toISOString(),
+        signal: overall.signal,
+        deadlineAt: overall.deadlineAt,
+      },
+    };
+    return kind === "timesheet"
+      ? await handleTimesheetExport(context, run)
+      : await handleExpenseExport(context, run);
   } catch (error) {
-    return throwOwnedDeadline(error, [
-      dataDeadlineReason,
-      overallDeadlineReason,
-    ]);
+    return throwOwnedDeadline(error, [data.reason, overall.reason]);
   } finally {
-    if (dataTimer !== undefined) clearTimeout(dataTimer);
-    if (receiptTimer !== undefined) clearTimeout(receiptTimer);
-    if (overallTimer !== undefined) clearTimeout(overallTimer);
+    data.clear();
+    overall.clear();
     releaseAdmission();
   }
 }
 
 export function registerExportRoutes(context: ExportRouteContext): void {
-  const dependencies = resolveDependencies(context.dependencies);
   const activeWorkspaces = new Set<string>();
   let activeExportCount = 0;
 
@@ -591,26 +582,12 @@ export function registerExportRoutes(context: ExportRouteContext): void {
   }
 
   register(USERS_API_PATH, "GET", (request, viewer) =>
-    handleUsers(request, viewer, context, dependencies),
+    handleUsers(request, viewer, context),
   );
   register(TIMESHEET_EXPORT_API_PATH, "POST", (request, viewer) =>
-    handleExport(
-      "timesheet",
-      request,
-      viewer,
-      context,
-      dependencies,
-      acquireAdmission,
-    ),
+    handleExport("timesheet", request, viewer, context, acquireAdmission),
   );
   register(EXPENSE_EXPORT_API_PATH, "POST", (request, viewer) =>
-    handleExport(
-      "expenses",
-      request,
-      viewer,
-      context,
-      dependencies,
-      acquireAdmission,
-    ),
+    handleExport("expenses", request, viewer, context, acquireAdmission),
   );
 }

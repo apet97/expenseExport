@@ -16,10 +16,7 @@ import {
   type ClockifyPublicKeyInput,
 } from "@apet97/clockify-addon-sdk/clockify";
 import { createNodeHttpAddonServer } from "@apet97/clockify-addon-sdk/adapters/node";
-import {
-  registerExportRoutes,
-  type ExportRouteDependencies,
-} from "./api/routes.js";
+import { defaultExportDependencies, registerExportRoutes } from "./api/routes.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import { createLogger } from "./log.js";
 import {
@@ -51,7 +48,6 @@ function staticText(path: string): string | undefined {
 
 export interface CreateAppOptions {
   readonly publicKey?: ClockifyPublicKeyInput;
-  readonly routeDependencies?: Partial<ExportRouteDependencies>;
 }
 
 function restoreRepeatedAuthorizationValues(request: IncomingMessage): void {
@@ -180,9 +176,7 @@ export async function createApp(
     db,
     installations,
     logger,
-    ...(options.routeDependencies === undefined
-      ? {}
-      : { dependencies: options.routeDependencies }),
+    dependencies: defaultExportDependencies,
   });
 
   addon.registerHandler(ICON_PATH, "GET", async () => ({
