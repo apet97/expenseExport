@@ -668,7 +668,7 @@ describe("request validation and capability gates", () => {
     expect(timesheet.status).toBe(200);
   });
 
-  it("rejects expenses before E3/E4 when the expense capability is false", async () => {
+  it("rejects expenses before collecting metadata or receipts when the capability is off", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(FIXED_NOW);
     const harness = await createHarness({

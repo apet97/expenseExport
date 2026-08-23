@@ -9,7 +9,7 @@ import type {
   ClockifyInstallationStore,
 } from "@apet97/clockify-addon-sdk/clockify";
 
-export type InstallationStatus = "ACTIVE" | "INACTIVE";
+type InstallationStatus = "ACTIVE" | "INACTIVE";
 
 interface InstallationRow {
   readonly payload: string;

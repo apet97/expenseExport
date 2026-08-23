@@ -24,18 +24,21 @@ import {
 
 import { buildClockifyClient } from "../clockify/client.js";
 import {
+  RECEIPT_PHASE_TIMEOUT_REASON,
   collectExpenseMetadata,
   collectTimesheetData,
   collectUserDirectory,
   downloadExpenseReceipts,
+  isRawAbortError,
 } from "../clockify/collect.js";
 import { AppError, type AppErrorCode } from "../domain/errors.js";
 import type { ReceiptResult, Selection, UserDirectory } from "../domain/model.js";
 import { parseCalendarDate } from "../domain/time.js";
 import type { Logger } from "../log.js";
 import { renderExpensePdf } from "../pdf/expenses.js";
+import { MAX_PDF_BYTES } from "../pdf/layout.js";
 import { renderTimesheetPdf } from "../pdf/timesheet.js";
-import { requireViewer, type Viewer } from "../platform/verify.js";
+import { requireViewer, type Viewer, type ViewerRequestHandler } from "../platform/verify.js";
 import { getInstallationStatus } from "../store.js";
 
 export const USERS_API_PATH = "/api/users";
@@ -45,7 +48,6 @@ export const EXPENSE_EXPORT_API_PATH = "/api/export/expenses";
 const DATA_TIMEOUT_MS = 90_000;
 const RECEIPT_PHASE_TIMEOUT_MS = 240_000;
 const OVERALL_TIMEOUT_MS = 300_000;
-const MAX_PDF_BYTES = 50 * 1024 * 1024;
 
 const ERROR_STATUS: Readonly<Record<AppErrorCode, number>> = {
   INVALID_REQUEST: 400,
@@ -100,20 +102,12 @@ export interface ExportRouteContext {
 }
 
 type ExportKind = "timesheet" | "expenses";
-type ViewerHandler = (
-  request: AddonRequest,
-  viewer: Viewer,
-) => AddonResponse | Promise<AddonResponse>;
 
 function errorResponse(error: AppError): AddonResponse {
   return createClockifyJsonResponse(
     { code: error.code, error: error.message },
     { status: ERROR_STATUS[error.code] },
   );
-}
-
-function isRawAbort(error: unknown): boolean {
-  return error instanceof DOMException && error.code === DOMException.ABORT_ERR;
 }
 
 function classifyError(error: unknown): AppError {
@@ -141,7 +135,7 @@ function classifyError(error: unknown): AppError {
     }
     return new AppError("UPSTREAM_FAILED", { cause: error });
   }
-  if (isRawAbort(error)) {
+  if (isRawAbortError(error)) {
     return new AppError("UPSTREAM_FAILED", { cause: error });
   }
   return new AppError("INTERNAL_ERROR", { cause: error });
@@ -475,7 +469,7 @@ async function handleExpenseExport(
     receipts = bundle.receiptReferences.map((reference) => ({
       status: "omitted" as const,
       reference,
-      reason: "Receipt omitted because the receipt phase timed out.",
+      reason: RECEIPT_PHASE_TIMEOUT_REASON,
     }));
   } finally {
     receiptPhase.clear();
@@ -571,7 +565,7 @@ export function registerExportRoutes(context: ExportRouteContext): void {
   function register(
     path: string,
     method: "GET" | "POST",
-    handler: ViewerHandler,
+    handler: ViewerRequestHandler,
   ): void {
     const authenticated = requireViewer(context.parser, handler);
     context.addon.registerHandler(

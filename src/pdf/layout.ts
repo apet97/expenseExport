@@ -16,7 +16,7 @@ const PRIMARY_BLUE = "#03A9F4";
 const LIGHT_BAND = "#f2f5f7";
 
 const MAX_PAGES = 2_000;
-const MAX_PDF_BYTES = 50 * 1024 * 1024;
+export const MAX_PDF_BYTES = 50 * 1024 * 1024;
 const FOOTER_HEIGHT = 34;
 const REGULAR_FONT_PATH = fileURLToPath(
   new URL("../../assets/fonts/DejaVuSans.ttf", import.meta.url),
@@ -201,7 +201,7 @@ export function sanitizeForPdf(layout: PdfLayout, text: string, font: PdfFont): 
   return result;
 }
 
-export function drawFooter(layout: PdfLayout): void {
+function drawFooter(layout: PdfLayout): void {
   ensureRenderActive(layout);
   if (layout.footerDrawnForPage === layout.pageCount) return;
   const { doc } = layout;

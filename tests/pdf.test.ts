@@ -25,7 +25,13 @@ import { renderTimesheetPdf } from "../src/pdf/timesheet.js";
 
 const GENERATED_AT = "2026-08-10T00:00:00Z";
 const TIME_ZONE = "Europe/Belgrade";
-const REVIEW_DIRECTORY = join(process.cwd(), "var/review-pdfs/pass-03");
+/** Set PDF_REVIEW_DIR to keep the rendered fixtures for a visual check. */
+function saveForReview(name: string, bytes: Uint8Array): void {
+  const directory = process.env.PDF_REVIEW_DIR;
+  if (directory === undefined || directory === "") return;
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, name), bytes);
+}
 
 const selection: Selection = {
   userId: "user-internal-secret",
@@ -173,7 +179,7 @@ const timesheetBundle: TimesheetBundle = {
   ...commonMetadata,
   entries,
   excludedRunningCount: 2,
-  totals: aggregateRateMoney(entries, approvalContext.exactApprovalHistory[0]),
+  totals: aggregateRateMoney(entries),
 };
 
 function expense(id: string, overrides: Partial<NormalizedExpense> = {}): NormalizedExpense {
@@ -369,8 +375,7 @@ describe("PDF renderers", () => {
     expect(parsed.text).toContain(GENERATED_AT);
     expect(parsed.text).toContain(TIME_ZONE);
 
-    mkdirSync(REVIEW_DIRECTORY, { recursive: true });
-    writeFileSync(join(REVIEW_DIRECTORY, "timesheet-review.pdf"), bytes);
+    saveForReview("timesheet-review.pdf", bytes);
   });
 
   it("renders expense day groups, grand total, accepted receipt, and omission pages", async () => {
@@ -390,8 +395,7 @@ describe("PDF renderers", () => {
     expect(parsed.text).not.toContain("expense-internal-secret");
     expect(parsed.text).not.toContain("receipt-file-secret");
 
-    mkdirSync(REVIEW_DIRECTORY, { recursive: true });
-    writeFileSync(join(REVIEW_DIRECTORY, "expense-review.pdf"), bytes);
+    saveForReview("expense-review.pdf", bytes);
   });
 
   it("renders the exact empty-state messages without chart, donut, or tables", async () => {

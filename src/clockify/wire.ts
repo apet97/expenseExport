@@ -38,7 +38,6 @@ const APPROVAL_STATES: readonly ApprovalState[] = [
   "WITHDRAWN_APPROVAL",
   "REJECTED",
 ];
-const MAX_RETAINED_TEXT_CODE_POINTS = 2_000_000;
 
 export interface ExpectedClockifyIds {
   readonly userId: string;
@@ -253,7 +252,7 @@ function optionalFiniteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function approvalText(value: unknown): string | null {
+function readApprovalTextField(value: unknown): string | null {
   if (value === undefined || value === null) {
     return "";
   }
@@ -524,8 +523,8 @@ export function normalizeApproval(raw: unknown): ApprovalNormalization {
     return { kind: "invalid" };
   }
 
-  const actor = approvalText(approval.status.updatedByUserName);
-  const note = approvalText(approval.status.note);
+  const actor = readApprovalTextField(approval.status.updatedByUserName);
+  const note = readApprovalTextField(approval.status.note);
   if (actor === null || note === null) {
     return { kind: "invalid" };
   }
@@ -584,17 +583,4 @@ export function readExpenseEnvelopeRows(raw: unknown): readonly unknown[] {
     throw new AppError("UPSTREAM_FAILED");
   }
   return raw.expenses.expenses;
-}
-
-export function addRetainedTextCodePoints(total: number, ...values: readonly string[]): number {
-  let next = total;
-  for (const value of values) {
-    for (const _codePoint of value) {
-      next += 1;
-      if (next > MAX_RETAINED_TEXT_CODE_POINTS) {
-        throw new AppError("DATA_LIMIT_EXCEEDED");
-      }
-    }
-  }
-  return next;
 }

@@ -50,6 +50,9 @@ export interface CreateAppOptions {
   readonly publicKey?: ClockifyPublicKeyInput;
 }
 
+// Node folds repeated Authorization headers into the first value before the SDK adapter sees
+// them. Restoring the full list lets requireViewer (platform/verify.ts) reject any request that
+// carries more than one bearer token instead of silently authenticating with the first.
 function restoreRepeatedAuthorizationValues(request: IncomingMessage): void {
   const values: string[] = [];
   for (let index = 0; index < request.rawHeaders.length; index += 2) {

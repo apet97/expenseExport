@@ -8,8 +8,8 @@ import {
 export const ICON_PATH = "/icon.svg";
 export const STATIC_APP_JS_PATH = "/static/app.js";
 export const STATIC_APP_CSS_PATH = "/static/app.css";
-export const COMPONENT_TAB_PATH = "/component/tab";
-export const COMPONENT_SIDEBAR_PATH = "/component/sidebar";
+const COMPONENT_TAB_PATH = "/component/tab";
+const COMPONENT_SIDEBAR_PATH = "/component/sidebar";
 
 export function buildManifest(config: { readonly addonKey: string; readonly publicBaseUrl: string }) {
   return ClockifyManifest.v1_5Builder()

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { AppError, type AppErrorCode } from "../src/domain/errors.js";
 import {
-  addRetainedTextCodePoints,
   normalizeApproval,
   normalizeExpense,
   normalizeTimeEntry,
@@ -441,14 +440,4 @@ describe("approval and envelope wire guards", () => {
       expectCode(() => readExpenseEnvelopeRows(raw), "UPSTREAM_FAILED");
     },
   );
-});
-
-describe("retained text limit", () => {
-  it("counts Unicode code points rather than UTF-16 code units", () => {
-    expect(addRetainedTextCodePoints(1_999_998, "😀", "a")).toBe(2_000_000);
-  });
-
-  it("fails instead of truncating past two million code points", () => {
-    expectCode(() => addRetainedTextCodePoints(2_000_000, "x"), "DATA_LIMIT_EXCEEDED");
-  });
 });

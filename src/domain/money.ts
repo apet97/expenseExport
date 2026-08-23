@@ -1,6 +1,5 @@
 import { AppError } from "./errors.js";
 import type {
-  ApprovalItem,
   CurrencyTotal,
   ExpenseDayTotal,
   MoneyAggregate,
@@ -13,6 +12,7 @@ import type {
 export function roundMoneyMinorUnits(value: number): number {
   if (!Number.isFinite(value)) throw new AppError("DATA_INVALID");
   const signed = Math.sign(value) * Math.round(Math.abs(value));
+  // Math.sign(-0.4) * 0 is -0; normalize so formatted output never shows "-0".
   const rounded = signed === 0 ? 0 : signed;
   if (!Number.isSafeInteger(rounded)) throw new AppError("DATA_LIMIT_EXCEEDED");
   return rounded;
@@ -51,7 +51,6 @@ function aggregateRates(
 
 export function aggregateRateMoney(
   entries: readonly NormalizedTimeEntry[],
-  _latestApproval?: ApprovalItem,
 ): TimesheetTotals {
   let trackedMs = 0;
   let workedMs = 0;

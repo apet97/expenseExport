@@ -267,14 +267,12 @@ export interface ChartBounds {
   readonly height: number;
 }
 
-export interface Rectangle extends ChartBounds {}
-
 export interface StackedBarGeometry {
   readonly bucketKey: string;
   readonly x: number;
   readonly width: number;
-  readonly billable: Rectangle;
-  readonly nonBillable: Rectangle;
+  readonly billable: ChartBounds;
+  readonly nonBillable: ChartBounds;
 }
 
 export interface ChartGridLine {
@@ -404,6 +402,7 @@ export function buildProjectDonutData(
   const segments = ordered.map((group, index): ProjectDonutSegment => {
     const fraction = group.durationMs / totalMs;
     const startAngle = angle;
+    // The last segment ends exactly at the start angle so rounding cannot leave a gap.
     const endAngle = index === ordered.length - 1 ? (3 * Math.PI) / 2 : angle + fraction * 2 * Math.PI;
     angle = endAngle;
     return {

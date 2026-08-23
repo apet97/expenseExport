@@ -3,7 +3,7 @@ import { validateClockifyManifest } from "@apet97/clockify-addon-sdk/clockify";
 import { buildManifest, componentDescriptors, lifecycleDescriptors } from "../src/manifest.js";
 
 describe("manifest", () => {
-  it("uses schema 1.5, Standard, and exactly the five reviewed scopes", () => {
+  it("uses schema 1.5, the Standard plan, and exactly the five read scopes", () => {
     const manifest = buildManifest({
       addonKey: "approval-pdf-export",
       publicBaseUrl: "https://example.invalid",

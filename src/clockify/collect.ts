@@ -47,9 +47,7 @@ const RECEIPT_CONCURRENCY = 4;
 const RECEIPT_ITEM_TIMEOUT_MS = 15_000;
 
 type ApprovalKind = "timesheet" | "expense";
-type LastPage = true | false;
-
-function parseLastPage(headers: Headers): LastPage {
+function parseLastPage(headers: Headers): boolean {
   const raw = headers.get("Last-Page");
   if (raw === null) {
     throw new AppError("UPSTREAM_FAILED");
@@ -104,7 +102,7 @@ function countBundleText(values: readonly string[]): void {
   }
 }
 
-function approvalText(context: ApprovalContext): string[] {
+function approvalTextForBudget(context: ApprovalContext): string[] {
   return [...context.exactApprovalHistory, ...context.overlappingApprovals].flatMap((item) => [
     item.updatedByUserName,
     item.note,
@@ -292,7 +290,7 @@ export async function collectTimesheetData(
     approvalContext: approvals,
     entries,
     excludedRunningCount,
-    totals: aggregateRateMoney(entries, approvals.exactApprovalHistory[0]),
+    totals: aggregateRateMoney(entries),
     warnings,
   };
   countBundleText([
@@ -303,7 +301,7 @@ export async function collectTimesheetData(
       entry.project?.name ?? "No project",
       entry.task?.name ?? "",
     ]),
-    ...approvalText(approvals),
+    ...approvalTextForBudget(approvals),
     ...warnings,
   ]);
   return bundle;
@@ -413,24 +411,31 @@ export async function collectExpenseMetadata(
       expense.notes,
       expense.fileName,
     ]),
-    ...approvalText(approvals),
+    ...approvalTextForBudget(approvals),
     ...warnings,
   ]);
   return bundle;
 }
 
-interface ReceiptAttempt {
-  readonly kind: "bytes" | "omitted";
-  readonly reference: ReceiptReference;
-  readonly bytes?: Uint8Array;
-  readonly reason?: string;
-}
+export const RECEIPT_PHASE_TIMEOUT_REASON =
+  "Receipt omitted because the receipt phase timed out.";
+const RECEIPT_TOTAL_LIMIT_REASON =
+  "Receipt omitted because the 20 MiB receipt limit was reached.";
+
+type ReceiptAttempt =
+  | { readonly kind: "bytes"; readonly reference: ReceiptReference; readonly bytes: Uint8Array }
+  | { readonly kind: "omitted"; readonly reference: ReceiptReference; readonly reason: string };
 
 function omitted(reference: ReceiptReference, reason: string): ReceiptAttempt {
   return { kind: "omitted", reference, reason };
 }
 
-function isRawAbortError(error: unknown): boolean {
+function omitAll(references: readonly ReceiptReference[], reason: string): ReceiptResult[] {
+  return references.map((reference) => ({ status: "omitted", reference, reason }));
+}
+
+/** True for a native AbortError anywhere in the cause chain, which the SDK may wrap. */
+export function isRawAbortError(error: unknown): boolean {
   const seen = new Set<object>();
   let current: unknown = error;
   for (let depth = 0; depth < 4; depth += 1) {
@@ -486,7 +491,7 @@ async function downloadOneReceipt(
         return omitted(reference, "Receipt omitted because its download timed out.");
       }
       if (combinedSignal.reason === receiptPhaseDeadlineReason) {
-        return omitted(reference, "Receipt omitted because the receipt phase timed out.");
+        return omitted(reference, RECEIPT_PHASE_TIMEOUT_REASON);
       }
       throw error;
     }
@@ -500,14 +505,9 @@ async function downloadOneReceipt(
 
 function toReceiptResult(attempt: ReceiptAttempt): ReceiptResult {
   if (attempt.kind === "omitted") {
-    return {
-      status: "omitted",
-      reference: attempt.reference,
-      reason: attempt.reason ?? "Receipt omitted.",
-    };
+    return { status: "omitted", reference: attempt.reference, reason: attempt.reason };
   }
-  const bytes = attempt.bytes;
-  if (bytes === undefined) throw new AppError("INTERNAL_ERROR");
+  const { bytes } = attempt;
   const dimensions = readPngOrJpegDimensions(bytes);
   return {
     status: "accepted",
@@ -535,23 +535,11 @@ export async function downloadExpenseReceipts(
     const batch = receiptRefs.slice(offset, offset + RECEIPT_CONCURRENCY);
     if (signal.aborted) {
       if (signal.reason !== receiptPhaseDeadlineReason) throw signal.reason;
-      for (const reference of receiptRefs.slice(offset)) {
-        results.push({
-          status: "omitted",
-          reference,
-          reason: "Receipt omitted because the receipt phase timed out.",
-        });
-      }
+      results.push(...omitAll(receiptRefs.slice(offset), RECEIPT_PHASE_TIMEOUT_REASON));
       break;
     }
     if (totalLimitReached) {
-      for (const reference of batch) {
-        results.push({
-          status: "omitted",
-          reference,
-          reason: "Receipt omitted because the 20 MiB receipt limit was reached.",
-        });
-      }
+      results.push(...omitAll(batch, RECEIPT_TOTAL_LIMIT_REASON));
       continue;
     }
 
@@ -567,27 +555,15 @@ export async function downloadExpenseReceipts(
       ),
     );
     for (const attempt of attempts) {
-      if (totalLimitReached) {
-        results.push({
-          status: "omitted",
-          reference: attempt.reference,
-          reason: "Receipt omitted because the 20 MiB receipt limit was reached.",
-        });
-        continue;
+      if (attempt.kind === "bytes" && !totalLimitReached) {
+        totalLimitReached = acceptedBytes + attempt.bytes.byteLength > MAX_TOTAL_RECEIPT_BYTES;
+        if (!totalLimitReached) acceptedBytes += attempt.bytes.byteLength;
       }
-      if (attempt.kind === "bytes" && attempt.bytes !== undefined) {
-        if (acceptedBytes + attempt.bytes.byteLength > MAX_TOTAL_RECEIPT_BYTES) {
-          totalLimitReached = true;
-          results.push({
-            status: "omitted",
-            reference: attempt.reference,
-            reason: "Receipt omitted because the 20 MiB receipt limit was reached.",
-          });
-          continue;
-        }
-        acceptedBytes += attempt.bytes.byteLength;
-      }
-      results.push(toReceiptResult(attempt));
+      results.push(
+        totalLimitReached
+          ? { status: "omitted", reference: attempt.reference, reason: RECEIPT_TOTAL_LIMIT_REASON }
+          : toReceiptResult(attempt),
+      );
     }
   }
 
