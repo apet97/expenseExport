@@ -5,13 +5,15 @@ import PDFDocument from "pdfkit";
 
 import { AppError } from "../domain/errors.js";
 
-export const PAGE_MARGIN = 40;
-export const PRIMARY_BLUE = "#03A9F4";
 export const DARK = "#0e1116";
-export const GREY = "#666";
-export const LIGHT_BAND = "#f2f5f7";
+export const GREY = "#666666";
+export const LIGHT_GRID = "#dbe3e8";
 export const REGULAR_FONT = "DejaVuSans";
 export const BOLD_FONT = "DejaVuSans-Bold";
+
+const PAGE_MARGIN = 40;
+const PRIMARY_BLUE = "#03A9F4";
+const LIGHT_BAND = "#f2f5f7";
 
 const MAX_PAGES = 2_000;
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
@@ -208,7 +210,7 @@ export function drawFooter(layout: PdfLayout): void {
   const footerY = layout.bottom + 8;
   doc
     .save()
-    .strokeColor("#dbe3e8")
+    .strokeColor(LIGHT_GRID)
     .lineWidth(0.5)
     .moveTo(layout.left, footerY - 5)
     .lineTo(layout.right, footerY - 5)
@@ -369,7 +371,7 @@ export function drawZebraRow(layout: PdfLayout, options: ZebraRowOptions): void 
   ensureSpace(layout, rowHeight);
   const y = doc.y;
   const background = options.header === true
-    ? "#dbe3e8"
+    ? LIGHT_GRID
     : options.rowIndex % 2 === 0
       ? "#ffffff"
       : LIGHT_BAND;

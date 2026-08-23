@@ -1,11 +1,9 @@
 import { formatMoney, roundMoneyMinorUnits } from "../domain/money.js";
-import type {
-  ApprovalContext,
-  ApprovalItem,
-  ExpenseBundle,
-  ReceiptResult,
-} from "../domain/model.js";
+import type { ExpenseBundle, ReceiptResult } from "../domain/model.js";
 import {
+  BOLD_FONT,
+  DARK,
+  GREY,
   addPage,
   bufferPdf,
   createLayout,
@@ -15,108 +13,17 @@ import {
   ensureRenderActive,
   ensureSpace,
   sanitizeForPdf,
+  type PdfLayout,
 } from "./layout.js";
+import {
+  drawApprovalContext,
+  drawWarnings,
+  exactApprovalLine,
+  writeText,
+  type RenderOptions,
+} from "./sections.js";
 
-interface RenderOptions {
-  readonly generatedAt: string;
-  readonly signal: AbortSignal;
-  readonly deadlineAt: number;
-}
-
-type Layout = ReturnType<typeof createLayout>;
-
-const REGULAR_FONT = "DejaVuSans";
-const BOLD_FONT = "DejaVuSans-Bold";
-const DARK = "#0e1116";
-const GREY = "#666666";
-
-function approvalState(state: ApprovalItem["state"]): string {
-  if (state === "PENDING") return "Pending";
-  if (state === "APPROVED") return "Approved";
-  if (state === "REJECTED") return "Rejected";
-  return "Withdrawn";
-}
-
-function exactApprovalLine(context: ApprovalContext): string {
-  if (!context.approvalsAvailable) {
-    return "Approval data unavailable because Approvals is not enabled.";
-  }
-  const latest = context.exactApprovalHistory[0];
-  return latest === undefined
-    ? "No exact approval request found for this period."
-    : `Latest exact approval: ${approvalState(latest.state)}`;
-}
-
-function writeText(
-  layout: Layout,
-  text: string,
-  options: {
-    readonly bold?: boolean;
-    readonly size?: number;
-    readonly color?: string;
-    readonly gapAfter?: number;
-  } = {},
-): void {
-  ensureRenderActive(layout);
-  const font = options.bold ? "bold" : "regular";
-  layout.doc.font(options.bold ? BOLD_FONT : REGULAR_FONT).fontSize(options.size ?? 9);
-  const safe = sanitizeForPdf(layout, text, font);
-  const height = layout.doc.heightOfString(safe, { width: layout.contentWidth });
-  ensureSpace(layout, height + (options.gapAfter ?? 3));
-  layout.doc
-    .fillColor(options.color ?? DARK)
-    .text(safe, layout.left, layout.doc.y, { width: layout.contentWidth });
-  layout.doc.y += options.gapAfter ?? 3;
-}
-
-function approvalDescription(item: ApprovalItem, prefix: string): string {
-  const updated = item.updatedAt ?? "update time unavailable";
-  const actor = item.updatedByUserName === "" ? "actor unavailable" : item.updatedByUserName;
-  return `${prefix}: ${item.startDate} — ${item.endDate} — ${approvalState(item.state)} — ${updated} — ${actor}`;
-}
-
-function drawApprovalContext(layout: Layout, context: ApprovalContext): void {
-  writeText(layout, "Approval context", { bold: true, size: 12, gapAfter: 5 });
-  if (!context.approvalsAvailable) {
-    writeText(layout, "Approval data unavailable because Approvals is not enabled.");
-    return;
-  }
-  if (context.exactApprovalHistory.length === 0) {
-    writeText(layout, "No exact approval request found for this period.");
-  }
-  context.exactApprovalHistory.forEach((item, index) => {
-    ensureRenderActive(layout);
-    writeText(
-      layout,
-      approvalDescription(item, index === 0 ? "Latest observed exact submission" : "Exact submission"),
-    );
-    if (item.note !== "") writeText(layout, `Note: ${item.note}`, { color: GREY });
-  });
-  for (const item of context.overlappingApprovals) {
-    ensureRenderActive(layout);
-    writeText(layout, approvalDescription(item, "Overlapping submission"));
-    if (item.note !== "") writeText(layout, `Note: ${item.note}`, { color: GREY });
-  }
-  writeText(layout, "Rejected approval history can be incomplete.", { color: GREY });
-  if (context.invalidApprovalCount > 0) {
-    writeText(
-      layout,
-      `${context.invalidApprovalCount} invalid approval context item(s) were omitted.`,
-      { color: GREY },
-    );
-  }
-}
-
-function drawWarnings(layout: Layout, warnings: readonly string[]): void {
-  if (warnings.length === 0) return;
-  writeText(layout, "Warnings", { bold: true, size: 11 });
-  for (const warning of warnings) {
-    ensureRenderActive(layout);
-    writeText(layout, `• ${warning}`, { color: GREY });
-  }
-}
-
-function drawDayHeading(layout: Layout, date: string, total: string): void {
+function drawDayHeading(layout: PdfLayout, date: string, total: string): void {
   ensureRenderActive(layout);
   const { doc } = layout;
   const dateWidth = layout.contentWidth * 0.55;
@@ -147,7 +54,7 @@ function drawDayHeading(layout: Layout, date: string, total: string): void {
   doc.y = y + height + 3;
 }
 
-function drawExpenseTable(layout: Layout, bundle: ExpenseBundle): void {
+function drawExpenseTable(layout: PdfLayout, bundle: ExpenseBundle): void {
   if (bundle.expenses.length === 0) {
     writeText(layout, "No expenses in this period", { bold: true, size: 12 });
     return;
@@ -194,7 +101,7 @@ function drawExpenseTable(layout: Layout, bundle: ExpenseBundle): void {
   }
 }
 
-function drawReceipt(layout: Layout, result: ReceiptResult): void {
+function drawReceipt(layout: PdfLayout, result: ReceiptResult): void {
   ensureRenderActive(layout);
   addPage(layout);
   const caption = `${result.reference.date} — ${result.reference.projectName} — ${result.reference.categoryName} — ${formatMoney(result.reference.amount)}`;

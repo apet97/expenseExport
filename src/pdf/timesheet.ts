@@ -1,18 +1,18 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { formatMoney } from "../domain/money.js";
 import { formatDurationMs } from "../domain/time.js";
-import type {
-  ApprovalContext,
-  ApprovalItem,
-  MoneyAggregate,
-  TimesheetBundle,
-} from "../domain/model.js";
+import type { MoneyAggregate, TimesheetBundle } from "../domain/model.js";
 import {
   buildProjectDonutData,
   buildStackedChartData,
   layoutStackedBars,
 } from "./charts.js";
 import {
+  BOLD_FONT,
+  DARK,
+  GREY,
+  LIGHT_GRID,
+  REGULAR_FONT,
   bufferPdf,
   createLayout,
   drawHeader,
@@ -21,98 +21,16 @@ import {
   ensureRenderActive,
   ensureSpace,
   sanitizeForPdf,
+  type PdfLayout,
 } from "./layout.js";
+import {
+  drawApprovalContext,
+  drawWarnings,
+  exactApprovalLine,
+  writeText,
+  type RenderOptions,
+} from "./sections.js";
 
-interface RenderOptions {
-  readonly generatedAt: string;
-  readonly signal: AbortSignal;
-  readonly deadlineAt: number;
-}
-
-type Layout = ReturnType<typeof createLayout>;
-
-const REGULAR_FONT = "DejaVuSans";
-const BOLD_FONT = "DejaVuSans-Bold";
-const DARK = "#0e1116";
-const GREY = "#666666";
-const LIGHT_GRID = "#dbe3e8";
-
-function approvalState(state: ApprovalItem["state"]): string {
-  if (state === "PENDING") return "Pending";
-  if (state === "APPROVED") return "Approved";
-  if (state === "REJECTED") return "Rejected";
-  return "Withdrawn";
-}
-
-function exactApprovalLine(context: ApprovalContext): string {
-  if (!context.approvalsAvailable) {
-    return "Approval data unavailable because Approvals is not enabled.";
-  }
-  const latest = context.exactApprovalHistory[0];
-  return latest === undefined
-    ? "No exact approval request found for this period."
-    : `Latest exact approval: ${approvalState(latest.state)}`;
-}
-
-function writeText(
-  layout: Layout,
-  text: string,
-  options: {
-    readonly bold?: boolean;
-    readonly size?: number;
-    readonly color?: string;
-    readonly gapAfter?: number;
-  } = {},
-): void {
-  ensureRenderActive(layout);
-  const font = options.bold ? "bold" : "regular";
-  layout.doc.font(options.bold ? BOLD_FONT : REGULAR_FONT).fontSize(options.size ?? 9);
-  const safe = sanitizeForPdf(layout, text, font);
-  const height = layout.doc.heightOfString(safe, { width: layout.contentWidth });
-  ensureSpace(layout, height + (options.gapAfter ?? 3));
-  layout.doc
-    .fillColor(options.color ?? DARK)
-    .text(safe, layout.left, layout.doc.y, { width: layout.contentWidth });
-  layout.doc.y += options.gapAfter ?? 3;
-}
-
-function approvalDescription(item: ApprovalItem, prefix: string): string {
-  const updated = item.updatedAt ?? "update time unavailable";
-  const actor = item.updatedByUserName === "" ? "actor unavailable" : item.updatedByUserName;
-  return `${prefix}: ${item.startDate} — ${item.endDate} — ${approvalState(item.state)} — ${updated} — ${actor}`;
-}
-
-function drawApprovalContext(layout: Layout, context: ApprovalContext): void {
-  writeText(layout, "Approval context", { bold: true, size: 12, gapAfter: 5 });
-  if (!context.approvalsAvailable) {
-    writeText(layout, "Approval data unavailable because Approvals is not enabled.");
-    return;
-  }
-  if (context.exactApprovalHistory.length === 0) {
-    writeText(layout, "No exact approval request found for this period.");
-  }
-  context.exactApprovalHistory.forEach((item, index) => {
-    ensureRenderActive(layout);
-    writeText(
-      layout,
-      approvalDescription(item, index === 0 ? "Latest observed exact submission" : "Exact submission"),
-    );
-    if (item.note !== "") writeText(layout, `Note: ${item.note}`, { color: GREY });
-  });
-  for (const item of context.overlappingApprovals) {
-    ensureRenderActive(layout);
-    writeText(layout, approvalDescription(item, "Overlapping submission"));
-    if (item.note !== "") writeText(layout, `Note: ${item.note}`, { color: GREY });
-  }
-  writeText(layout, "Rejected approval history can be incomplete.", { color: GREY });
-  if (context.invalidApprovalCount > 0) {
-    writeText(
-      layout,
-      `${context.invalidApprovalCount} invalid approval context item(s) were omitted.`,
-      { color: GREY },
-    );
-  }
-}
 
 function displaySeconds(value: number | null): string {
   return value === null ? "—" : formatDurationMs(value * 1_000);
@@ -123,7 +41,7 @@ function moneyLines(value: MoneyAggregate): string {
   return value.totals.map(formatMoney).join("\n");
 }
 
-function drawTimesheetTotals(layout: Layout, bundle: TimesheetBundle): void {
+function drawTimesheetTotals(layout: PdfLayout, bundle: TimesheetBundle): void {
   const latest = bundle.approvalContext.exactApprovalHistory[0];
   const tracked =
     latest === undefined
@@ -155,16 +73,7 @@ function drawTimesheetTotals(layout: Layout, bundle: TimesheetBundle): void {
   });
 }
 
-function drawWarnings(layout: Layout, warnings: readonly string[]): void {
-  if (warnings.length === 0) return;
-  writeText(layout, "Warnings", { bold: true, size: 11 });
-  for (const warning of warnings) {
-    ensureRenderActive(layout);
-    writeText(layout, `• ${warning}`, { color: GREY });
-  }
-}
-
-function drawStackedChart(layout: Layout, bundle: TimesheetBundle): void {
+function drawStackedChart(layout: PdfLayout, bundle: TimesheetBundle): void {
   const chart = buildStackedChartData(bundle.interval, bundle.entries);
   if (chart.kind === "empty") return;
   writeText(layout, "Tracked time by period", { bold: true, size: 12, gapAfter: 5 });
@@ -240,7 +149,7 @@ function pointOnCircle(cx: number, cy: number, radius: number, angle: number) {
   return { x: cx + Math.cos(angle) * radius, y: cy + Math.sin(angle) * radius };
 }
 
-function drawProjectDonut(layout: Layout, bundle: TimesheetBundle): void {
+function drawProjectDonut(layout: PdfLayout, bundle: TimesheetBundle): void {
   const donut = buildProjectDonutData(bundle.entries);
   if (donut.kind === "empty") return;
   writeText(layout, "Project split", { bold: true, size: 12, gapAfter: 5 });
@@ -304,7 +213,7 @@ function localTime(instant: string, timeZone: string): string {
     .toString({ smallestUnit: "second" });
 }
 
-function drawEntries(layout: Layout, bundle: TimesheetBundle): void {
+function drawEntries(layout: PdfLayout, bundle: TimesheetBundle): void {
   if (bundle.entries.length === 0) {
     writeText(layout, "No time tracked in this period", { bold: true, size: 12 });
     return;
