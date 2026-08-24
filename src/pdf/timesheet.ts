@@ -69,14 +69,7 @@ function drawTimesheetTotals(layout: PdfLayout, bundle: TimesheetBundle): void {
   if (!bundle.totals.cost.available && bundle.totals.cost.unavailableReason !== null) {
     writeText(layout, bundle.totals.cost.unavailableReason, { color: GREY });
   }
-  if (bundle.excludedRunningCount > 0) {
-    writeText(layout, `Excluded running entries: ${bundle.excludedRunningCount}`, {
-      color: GREY,
-      gapAfter: 12,
-    });
-  } else {
-    layout.doc.y += 9;
-  }
+  layout.doc.y += 9;
 }
 
 function drawStackedChart(layout: PdfLayout, bundle: TimesheetBundle): void {
@@ -196,7 +189,8 @@ function drawProjectDonut(layout: PdfLayout, bundle: TimesheetBundle): void {
         .path(
           `M ${cx} ${cy} L ${start.x} ${start.y} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x} ${end.y} Z`,
         )
-        .fill(segment.color);
+        .lineWidth(1.5)
+        .fillAndStroke(segment.color, "#ffffff");
     }
   }
   layout.doc.circle(cx, cy, radius * 0.48).fill("#ffffff");

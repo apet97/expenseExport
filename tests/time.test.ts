@@ -1,3 +1,4 @@
+import { Temporal } from "@js-temporal/polyfill";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -8,6 +9,7 @@ import {
   inclusiveYearCount,
   parseCalendarDate,
   resolveInterval,
+  formatCalendarDateShort,
   formatInstantReadable,
 } from "../src/domain/time.js";
 import type { WeekStart } from "../src/domain/model.js";
@@ -163,6 +165,12 @@ describe("duration and arithmetic helpers", () => {
 });
 
 describe("readable instant formatting", () => {
+  it("formats compact calendar-date labels", () => {
+    expect(formatCalendarDateShort(Temporal.PlainDate.from("2026-08-24"))).toBe("Aug 24");
+    expect(formatCalendarDateShort(Temporal.PlainDate.from("2026-01-01"))).toBe("Jan 1");
+  });
+
+
   it("formats an instant in the requested zone with ASCII month names", () => {
     expect(formatInstantReadable("2026-08-10T00:00:00Z", "Europe/Belgrade")).toBe(
       "Aug 10, 2026, 02:00",

@@ -70,6 +70,11 @@ const MONTH_NAMES = [
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ] as const;
 
+/** Formats a calendar date as e.g. "Aug 24" for compact chart labels. */
+export function formatCalendarDateShort(date: Temporal.PlainDate): string {
+  return `${MONTH_NAMES[date.month - 1]} ${date.day}`;
+}
+
 /**
  * Formats an ISO instant as e.g. "Aug 24, 2026, 20:38" in the given zone.
  * ASCII month names are deterministic across ICU versions and safe in the embedded PDF fonts.

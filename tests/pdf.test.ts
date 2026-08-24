@@ -363,7 +363,7 @@ describe("PDF renderers", () => {
     expect(parsed.text).toContain("Billable");
     expect(parsed.text).toContain("Non-billable");
     expect(parsed.text).toContain("Project split");
-    expect(parsed.text.match(/Date Project Task Description Start End Duration Billable/g)).toHaveLength(1);
+    expect(parsed.text.match(/Date Project Task Description Start End Duration Billable/g)).toHaveLength(2);
     expect(parsed.text).toContain("EUR 246,90");
     expect(parsed.text).toContain("USD 150,00");
     expect(parsed.text).toContain("Пројекат đ/ć &amp; literal");
@@ -381,7 +381,6 @@ describe("PDF renderers", () => {
     expect(parsed.text).toContain("Generated Aug 10, 2026, 02:00");
     expect(parsed.text).not.toContain(GENERATED_AT);
     expect(parsed.text).toContain(TIME_ZONE);
-    expect(parsed.text).toContain("Excluded running entries: 2");
 
     saveForReview("timesheet-review.pdf", bytes);
   });

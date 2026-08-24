@@ -10,7 +10,6 @@ import {
   buildProjectDonutData,
   buildStackedChartData,
   layoutStackedBars,
-  normalizeProjectColor,
   type PopulatedStackedChartData,
 } from "../src/pdf/charts.js";
 
@@ -80,8 +79,8 @@ describe("stacked chart bucket selection", () => {
     );
     expect(chart.scale).toBe("month");
     expect(chart.buckets).toHaveLength(120);
-    expect(chart.buckets[0]?.label).toBe("2017-01");
-    expect(chart.buckets.at(-1)?.label).toBe("2026-12");
+    expect(chart.buckets[0]?.label).toBe("Jan 2017");
+    expect(chart.buckets.at(-1)?.label).toBe("Dec 2026");
   });
 
   it("switches from 121 intersecting months to calendar years", () => {
@@ -128,7 +127,7 @@ describe("partial periods and local start-date totals", () => {
     expect(chart.scale).toBe("week");
     expect(chart.buckets[0]).toMatchObject({
       key: "week:2026-01-05",
-      label: "2026-01-07–2026-01-11",
+      label: "Jan 7–11",
       startDate: "2026-01-07",
       endDate: "2026-01-11",
       billableMs: 3_600_000,
@@ -136,7 +135,7 @@ describe("partial periods and local start-date totals", () => {
     });
     expect(chart.buckets.at(-1)).toMatchObject({
       key: "week:2026-02-02",
-      label: "2026-02-02–2026-02-07",
+      label: "Feb 2–7",
       startDate: "2026-02-02",
       endDate: "2026-02-07",
       billableMs: 0,
@@ -151,11 +150,11 @@ describe("partial periods and local start-date totals", () => {
     );
     expect(chart.buckets[0]).toMatchObject({
       key: "week:2026-01-04",
-      label: "2026-01-07–2026-01-10",
+      label: "Jan 7–10",
     });
     expect(chart.buckets.at(-1)).toMatchObject({
       key: "week:2026-02-01",
-      label: "2026-02-01–2026-02-07",
+      label: "Feb 1–7",
     });
   });
 
@@ -166,12 +165,12 @@ describe("partial periods and local start-date totals", () => {
     );
     expect(chart.scale).toBe("month");
     expect(chart.buckets[0]).toMatchObject({
-      label: "2026-01",
+      label: "Jan 2026",
       startDate: "2026-01-15",
       endDate: "2026-01-31",
     });
     expect(chart.buckets.at(-1)).toMatchObject({
-      label: "2026-04",
+      label: "Apr 2026",
       startDate: "2026-04-01",
       endDate: "2026-04-18",
       nonBillableMs: 1_000,
@@ -279,9 +278,9 @@ describe("project donut data", () => {
       percentage,
       color,
     }))).toEqual([
-      { name: "Alpha", durationLabel: "3:00:00", percentage: 60, color: "#123ABC" },
-      { name: "Beta", durationLabel: "1:00:00", percentage: 20, color: "#666" },
-      { name: "No project", durationLabel: "1:00:00", percentage: 20, color: "#666" },
+      { name: "Alpha", durationLabel: "3:00:00", percentage: 60, color: "#2a78d6" },
+      { name: "Beta", durationLabel: "1:00:00", percentage: 20, color: "#eb6834" },
+      { name: "No project", durationLabel: "1:00:00", percentage: 20, color: "#1baf7a" },
     ]);
     expect(donut.segments[0]?.startAngle).toBeCloseTo(-Math.PI / 2);
     expect(donut.segments.at(-1)?.endAngle).toBeCloseTo((3 * Math.PI) / 2);
@@ -320,13 +319,6 @@ describe("project donut data", () => {
   it("omits the donut for empty or zero-total input", () => {
     expect(buildProjectDonutData([])).toEqual({ kind: "empty" });
     expect(buildProjectDonutData([entry("zero", "2026-01-01", 0)])).toEqual({ kind: "empty" });
-  });
-
-  it("accepts only exact six-digit project colors and otherwise uses fixed grey", () => {
-    expect(normalizeProjectColor("#a1B2c3")).toBe("#a1B2c3");
-    for (const value of [null, undefined, "#fff", " #123456", "#123456 ", "#GGGGGG", "red"] as const) {
-      expect(normalizeProjectColor(value)).toBe("#666");
-    }
   });
 
   it("fails closed on invalid or overflowing tracked durations", () => {

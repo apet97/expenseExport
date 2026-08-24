@@ -4,6 +4,7 @@ import { AppError } from "../domain/errors.js";
 import type { NormalizedTimeEntry, ResolvedInterval } from "../domain/model.js";
 import {
   dayOfWeekIndex,
+  formatCalendarDateShort,
   formatDurationMs,
   inclusiveMonthCount,
   inclusiveYearCount,
@@ -13,13 +14,25 @@ import {
 export const BILLABLE_CHART_COLOR = "#1976D2";
 export const NON_BILLABLE_CHART_COLOR = "#64B5F6";
 export const WIDE_RANGE_OMISSION = "Chart omitted for this very wide date range.";
-export const FALLBACK_PROJECT_COLOR = "#666";
 
-export function normalizeProjectColor(value: string | null | undefined): string {
-  return value !== null && value !== undefined && /^#[0-9A-Fa-f]{6}$/.test(value)
-    ? value
-    : FALLBACK_PROJECT_COLOR;
-}
+// Validated categorical palette assigned by segment rank; Clockify project colors are ignored
+// because similar or missing workspace colors made segments indistinguishable.
+export const DONUT_PALETTE = [
+  "#2a78d6",
+  "#eb6834",
+  "#1baf7a",
+  "#eda100",
+  "#e87ba4",
+  "#008300",
+  "#4a3aa7",
+  "#e34948",
+] as const;
+const DONUT_TAIL_COLOR = "#8b949e";
+
+const MONTH_LABELS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+] as const;
 
 export type ChartScale = "day" | "week" | "month" | "year";
 
@@ -71,9 +84,13 @@ function maxDate(left: Temporal.PlainDate, right: Temporal.PlainDate): Temporal.
 }
 
 function periodLabel(scale: ChartScale, start: Temporal.PlainDate, end: Temporal.PlainDate): string {
-  if (scale === "day") return start.toString();
-  if (scale === "week") return `${start.toString()}–${end.toString()}`;
-  if (scale === "month") return `${String(start.year).padStart(4, "0")}-${String(start.month).padStart(2, "0")}`;
+  if (scale === "day") return formatCalendarDateShort(start);
+  if (scale === "week") {
+    return start.month === end.month && start.year === end.year
+      ? `${formatCalendarDateShort(start)}–${end.day}`
+      : `${formatCalendarDateShort(start)} – ${formatCalendarDateShort(end)}`;
+  }
+  if (scale === "month") return `${MONTH_LABELS[start.month - 1]} ${start.year}`;
   return String(start.year).padStart(4, "0");
 }
 
@@ -357,22 +374,17 @@ export type ProjectDonutData =
 interface ProjectGroup {
   readonly key: string;
   readonly name: string;
-  readonly color: string;
   durationMs: number;
 }
 
 function projectGroup(entry: NormalizedTimeEntry): Omit<ProjectGroup, "durationMs"> {
   if (entry.project === null) {
-    return { key: "no-project", name: "No project", color: normalizeProjectColor(null) };
+    return { key: "no-project", name: "No project" };
   }
   const key = entry.project.id === null
     ? `name:${entry.project.name}\u0000${entry.project.color ?? ""}`
     : `id:${entry.project.id}`;
-  return {
-    key,
-    name: entry.project.name,
-    color: normalizeProjectColor(entry.project.color),
-  };
+  return { key, name: entry.project.name };
 }
 
 export function buildProjectDonutData(
@@ -401,12 +413,14 @@ export function buildProjectDonutData(
   let angle = -Math.PI / 2;
   const segments = ordered.map((group, index): ProjectDonutSegment => {
     const fraction = group.durationMs / totalMs;
+    const color = DONUT_PALETTE[index] ?? DONUT_TAIL_COLOR;
     const startAngle = angle;
     // The last segment ends exactly at the start angle so rounding cannot leave a gap.
     const endAngle = index === ordered.length - 1 ? (3 * Math.PI) / 2 : angle + fraction * 2 * Math.PI;
     angle = endAngle;
     return {
       ...group,
+      color,
       durationLabel: formatDurationMs(group.durationMs),
       fraction,
       percentage: fraction * 100,
