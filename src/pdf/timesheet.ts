@@ -42,6 +42,7 @@ function moneyLines(value: MoneyAggregate): string {
 }
 
 function drawTimesheetTotals(layout: PdfLayout, bundle: TimesheetBundle): void {
+  writeText(layout, "Totals", { bold: true, size: 12, gapAfter: 5 });
   const latest = bundle.approvalContext.exactApprovalHistory[0];
   const tracked =
     latest === undefined
@@ -70,6 +71,7 @@ function drawTimesheetTotals(layout: PdfLayout, bundle: TimesheetBundle): void {
   }
   writeText(layout, `Excluded running entries: ${bundle.excludedRunningCount}`, {
     color: GREY,
+    gapAfter: 12,
   });
 }
 
@@ -103,6 +105,14 @@ function drawStackedChart(layout: PdfLayout, bundle: TimesheetBundle): void {
       .fillColor(GREY)
       .text(`${line.hours} h`, layout.left, line.y - 3, { width: 30, align: "right", lineBreak: false });
   }
+  // Exact bucket totals go above the bars instead of a separate text listing; they are
+  // skipped when the bars are too narrow to carry a label without overlap.
+  layout.doc.font(REGULAR_FONT).fontSize(6);
+  const widestTotal = Math.max(
+    ...chart.buckets.map((bucket) => layout.doc.widthOfString(bucket.totalLabel)),
+  );
+  const barWidth = geometry.bars[0]?.width ?? 0;
+  const showBarTotals = widestTotal <= barWidth + 10;
   geometry.bars.forEach((bar, index) => {
     ensureRenderActive(layout);
     if (bar.billable.height > 0) {
@@ -114,6 +124,19 @@ function drawStackedChart(layout: PdfLayout, bundle: TimesheetBundle): void {
       layout.doc
         .rect(bar.nonBillable.x, bar.nonBillable.y, bar.nonBillable.width, bar.nonBillable.height)
         .fill(chart.nonBillableColor);
+    }
+    if (showBarTotals) {
+      const tops = [bar.billable, bar.nonBillable]
+        .filter((bounds) => bounds.height > 0)
+        .map((bounds) => bounds.y);
+      const barTop = tops.length === 0 ? plot.y + plot.height : Math.min(...tops);
+      layout.doc
+        .fillColor(GREY)
+        .text(chart.buckets[index]!.totalLabel, bar.x - 5, barTop - 8, {
+          width: bar.width + 10,
+          align: "center",
+          lineBreak: false,
+        });
     }
     const step = Math.max(1, Math.ceil(chart.buckets.length / 10));
     if (index % step === 0 || index === chart.buckets.length - 1) {
@@ -136,13 +159,7 @@ function drawStackedChart(layout: PdfLayout, bundle: TimesheetBundle): void {
     .text("Billable", layout.left, plot.y + plot.height + 25, { continued: true })
     .fillColor(chart.nonBillableColor)
     .text("   Non-billable");
-  layout.doc.y = plot.y + plot.height + 42;
-  const bucketSummaries: string[] = [];
-  for (const bucket of chart.buckets) {
-    ensureRenderActive(layout);
-    bucketSummaries.push(`${bucket.label}: ${bucket.totalLabel}`);
-  }
-  writeText(layout, bucketSummaries.join("  |  "), { size: 7, color: GREY });
+  layout.doc.y = plot.y + plot.height + 44;
 }
 
 function pointOnCircle(cx: number, cy: number, radius: number, angle: number) {

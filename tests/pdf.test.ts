@@ -353,6 +353,7 @@ describe("PDF renderers", () => {
     expect(parsed.text).toContain("Overlapping submission");
     expect(parsed.text).toContain("Rejected approval history can be incomplete.");
     expect(parsed.text).toContain("1 invalid approval context item(s) were omitted.");
+    expect(parsed.text).toContain("Totals");
     expect(parsed.text).toContain("Tracked time by period");
     expect(parsed.text).toContain("Billable");
     expect(parsed.text).toContain("Non-billable");
