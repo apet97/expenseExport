@@ -8,6 +8,7 @@ import {
   inclusiveYearCount,
   parseCalendarDate,
   resolveInterval,
+  formatInstantReadable,
 } from "../src/domain/time.js";
 import type { WeekStart } from "../src/domain/model.js";
 
@@ -158,5 +159,31 @@ describe("duration and arithmetic helpers", () => {
     for (const [day, index] of Object.entries(expected)) {
       expect(dayOfWeekIndex(day as WeekStart)).toBe(index);
     }
+  });
+});
+
+describe("readable instant formatting", () => {
+  it("formats an instant in the requested zone with ASCII month names", () => {
+    expect(formatInstantReadable("2026-08-10T00:00:00Z", "Europe/Belgrade")).toBe(
+      "Aug 10, 2026, 02:00",
+    );
+    expect(formatInstantReadable("2026-10-26T08:00:00Z", "Europe/Belgrade")).toBe(
+      "Oct 26, 2026, 09:00",
+    );
+  });
+
+  it("handles the DST fall-back boundary", () => {
+    expect(formatInstantReadable("2026-10-25T00:30:00Z", "Europe/Belgrade")).toBe(
+      "Oct 25, 2026, 02:30",
+    );
+  });
+
+  it("fails closed for invalid input", () => {
+    expect(() => formatInstantReadable("not-an-instant", "Europe/Belgrade")).toThrowError(
+      expect.objectContaining({ code: "DATA_INVALID" }),
+    );
+    expect(() => formatInstantReadable("2026-08-10T00:00:00Z", "Not/AZone")).toThrowError(
+      expect.objectContaining({ code: "DATA_INVALID" }),
+    );
   });
 });

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
 
 import { AppError } from "../domain/errors.js";
+import { formatInstantReadable } from "../domain/time.js";
 
 export const DARK = "#0e1116";
 export const GREY = "#666666";
@@ -88,6 +89,7 @@ export interface PdfLayout {
   readonly bottom: number;
   readonly contentWidth: number;
   readonly generatedAt: string;
+  readonly generatedAtLabel: string;
   readonly timeZone: string;
   readonly totalsSource: string;
   readonly signal: AbortSignal;
@@ -148,6 +150,7 @@ export function createLayout(options: CreateLayoutOptions): PdfLayout {
     bottom: doc.page.height - PAGE_MARGIN - FOOTER_HEIGHT,
     contentWidth: doc.page.width - PAGE_MARGIN * 2,
     generatedAt: options.generatedAt,
+    generatedAtLabel: formatInstantReadable(options.generatedAt, options.timeZone),
     timeZone: options.timeZone,
     totalsSource: options.totalsSource,
     signal: options.signal,
@@ -221,7 +224,7 @@ function drawFooter(layout: PdfLayout): void {
     .text(
       sanitizeForPdf(
         layout,
-        `Page ${layout.pageCount} | Generated ${layout.generatedAt} | ${layout.timeZone}`,
+        `Page ${layout.pageCount} | Generated ${layout.generatedAtLabel} | ${layout.timeZone}`,
         "regular",
       ),
       layout.left,

@@ -69,22 +69,27 @@ function drawTimesheetTotals(layout: PdfLayout, bundle: TimesheetBundle): void {
   if (!bundle.totals.cost.available && bundle.totals.cost.unavailableReason !== null) {
     writeText(layout, bundle.totals.cost.unavailableReason, { color: GREY });
   }
-  writeText(layout, `Excluded running entries: ${bundle.excludedRunningCount}`, {
-    color: GREY,
-    gapAfter: 12,
-  });
+  if (bundle.excludedRunningCount > 0) {
+    writeText(layout, `Excluded running entries: ${bundle.excludedRunningCount}`, {
+      color: GREY,
+      gapAfter: 12,
+    });
+  } else {
+    layout.doc.y += 9;
+  }
 }
 
 function drawStackedChart(layout: PdfLayout, bundle: TimesheetBundle): void {
   const chart = buildStackedChartData(bundle.interval, bundle.entries);
   if (chart.kind === "empty") return;
+  // Reserve room for the heading plus the plot so the heading never orphans at a page bottom.
+  if (chart.kind === "chart") ensureSpace(layout, 205);
   writeText(layout, "Tracked time by period", { bold: true, size: 12, gapAfter: 5 });
   if (chart.kind === "omitted") {
     writeText(layout, chart.reason, { color: GREY });
     return;
   }
 
-  ensureSpace(layout, 185);
   const plot = {
     x: layout.left + 34,
     y: layout.doc.y + 8,
@@ -152,13 +157,17 @@ function drawStackedChart(layout: PdfLayout, bundle: TimesheetBundle): void {
       });
     }
   });
+  const legendY = plot.y + plot.height + 25;
+  layout.doc.font(REGULAR_FONT).fontSize(7);
+  layout.doc.rect(layout.left, legendY, 8, 8).fill(chart.billableColor);
   layout.doc
-    .font(REGULAR_FONT)
-    .fontSize(7)
-    .fillColor(chart.billableColor)
-    .text("Billable", layout.left, plot.y + plot.height + 25, { continued: true })
-    .fillColor(chart.nonBillableColor)
-    .text("   Non-billable");
+    .fillColor(DARK)
+    .text("Billable", layout.left + 12, legendY + 0.5, { lineBreak: false });
+  const nonBillableX = layout.left + 12 + layout.doc.widthOfString("Billable") + 14;
+  layout.doc.rect(nonBillableX, legendY, 8, 8).fill(chart.nonBillableColor);
+  layout.doc
+    .fillColor(DARK)
+    .text("Non-billable", nonBillableX + 12, legendY + 0.5, { lineBreak: false });
   layout.doc.y = plot.y + plot.height + 44;
 }
 
@@ -169,8 +178,8 @@ function pointOnCircle(cx: number, cy: number, radius: number, angle: number) {
 function drawProjectDonut(layout: PdfLayout, bundle: TimesheetBundle): void {
   const donut = buildProjectDonutData(bundle.entries);
   if (donut.kind === "empty") return;
+  ensureSpace(layout, 190);
   writeText(layout, "Project split", { bold: true, size: 12, gapAfter: 5 });
-  ensureSpace(layout, 170);
   const radius = 55;
   const cx = layout.left + 75;
   const cy = layout.doc.y + radius + 5;

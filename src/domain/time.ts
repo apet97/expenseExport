@@ -65,6 +65,26 @@ export function dateKeyForInstant(value: string, timeZone: string): string {
   }
 }
 
+const MONTH_NAMES = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+] as const;
+
+/**
+ * Formats an ISO instant as e.g. "Aug 24, 2026, 20:38" in the given zone.
+ * ASCII month names are deterministic across ICU versions and safe in the embedded PDF fonts.
+ */
+export function formatInstantReadable(instant: string, timeZone: string): string {
+  try {
+    const zoned = Temporal.Instant.from(instant).toZonedDateTimeISO(timeZone);
+    const hours = String(zoned.hour).padStart(2, "0");
+    const minutes = String(zoned.minute).padStart(2, "0");
+    return `${MONTH_NAMES[zoned.month - 1]} ${zoned.day}, ${zoned.year}, ${hours}:${minutes}`;
+  } catch {
+    throw new AppError("DATA_INVALID");
+  }
+}
+
 export function formatDurationMs(milliseconds: number): string {
   if (!Number.isSafeInteger(milliseconds) || milliseconds < 0) {
     throw new AppError("DATA_INVALID");

@@ -4,11 +4,11 @@ import {
   BOLD_FONT,
   DARK,
   GREY,
+  LIGHT_GRID,
   addPage,
   bufferPdf,
   createLayout,
   drawHeader,
-  drawTotalsBand,
   drawZebraRow,
   ensureRenderActive,
   ensureSpace,
@@ -101,6 +101,31 @@ function drawExpenseTable(layout: PdfLayout, bundle: ExpenseBundle): void {
   }
 }
 
+// The 0.8/0.2 split keeps the amount flush with the expense table's Amount column.
+function drawGrandTotalRow(layout: PdfLayout, amount: string): void {
+  ensureRenderActive(layout);
+  const { doc } = layout;
+  doc.font(BOLD_FONT).fontSize(8);
+  const safeAmount = sanitizeForPdf(layout, amount, "bold");
+  const amountWidth = layout.contentWidth * 0.2;
+  const labelWidth = layout.contentWidth - amountWidth;
+  const rowHeight = doc.heightOfString(safeAmount, { width: amountWidth - 8 }) + 10;
+  ensureSpace(layout, rowHeight + 4);
+  const y = doc.y;
+  doc
+    .strokeColor(LIGHT_GRID)
+    .lineWidth(0.5)
+    .moveTo(layout.left, y)
+    .lineTo(layout.right, y)
+    .stroke();
+  doc
+    .fillColor(DARK)
+    .text("Grand total", layout.left + 4, y + 5, { width: labelWidth - 8, align: "right" })
+    .text(safeAmount, layout.left + labelWidth + 4, y + 5, { width: amountWidth - 8, align: "right" });
+  doc.x = layout.left;
+  doc.y = y + rowHeight + 4;
+}
+
 function drawReceipt(layout: PdfLayout, result: ReceiptResult): void {
   ensureRenderActive(layout);
   addPage(layout);
@@ -151,9 +176,7 @@ export async function renderExpensePdf(
     drawApprovalContext(layout, bundle.approvalContext);
     drawWarnings(layout, bundle.warnings);
     drawExpenseTable(layout, bundle);
-    drawTotalsBand(layout, [
-      { label: "Grand total", value: formatMoney(bundle.grandTotal) },
-    ]);
+    drawGrandTotalRow(layout, formatMoney(bundle.grandTotal));
 
     for (const receipt of [...receipts].sort(
       (left, right) => left.reference.stableIndex - right.reference.stableIndex,

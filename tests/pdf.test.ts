@@ -348,9 +348,14 @@ describe("PDF renderers", () => {
     expect(parsed.pages).toBe(2);
     expect(parsed.text).toContain("Timesheet export");
     expect(parsed.text).toContain("Latest exact approval: Approved");
-    expect(parsed.text).toContain("Latest observed exact submission");
-    expect(parsed.text).toContain("Exact submission");
-    expect(parsed.text).toContain("Overlapping submission");
+    expect(parsed.text).toContain("Submission Period Status Updated By");
+    expect(parsed.text).toContain(
+      "Latest exact 2026-10-24 — 2026-10-25 Approved Oct 26, 2026, 09:00 Одобрио Đorđe Ćirić",
+    );
+    expect(parsed.text).toContain(
+      "Exact 2026-10-24 — 2026-10-25 Withdrawn Oct 25, 2026, 09:00 Older actor",
+    );
+    expect(parsed.text).toContain("Overlapping 2026-10-20 — 2026-10-24 Rejected — —");
     expect(parsed.text).toContain("Rejected approval history can be incomplete.");
     expect(parsed.text).toContain("1 invalid approval context item(s) were omitted.");
     expect(parsed.text).toContain("Totals");
@@ -358,7 +363,7 @@ describe("PDF renderers", () => {
     expect(parsed.text).toContain("Billable");
     expect(parsed.text).toContain("Non-billable");
     expect(parsed.text).toContain("Project split");
-    expect(parsed.text.match(/Date Project Task Description Start End Duration Billable/g)).toHaveLength(2);
+    expect(parsed.text.match(/Date Project Task Description Start End Duration Billable/g)).toHaveLength(1);
     expect(parsed.text).toContain("EUR 246,90");
     expect(parsed.text).toContain("USD 150,00");
     expect(parsed.text).toContain("Пројекат đ/ć &amp; literal");
@@ -373,8 +378,10 @@ describe("PDF renderers", () => {
     expect(parsed.text).not.toContain("entry-internal-secret");
     expect(parsed.text).not.toContain("project-internal-secret");
     expect(parsed.text).not.toContain("approval-internal-secret");
-    expect(parsed.text).toContain(GENERATED_AT);
+    expect(parsed.text).toContain("Generated Aug 10, 2026, 02:00");
+    expect(parsed.text).not.toContain(GENERATED_AT);
     expect(parsed.text).toContain(TIME_ZONE);
+    expect(parsed.text).toContain("Excluded running entries: 2");
 
     saveForReview("timesheet-review.pdf", bytes);
   });
