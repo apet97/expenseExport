@@ -81,7 +81,9 @@ export async function createApp(
   options: CreateAppOptions = {},
 ) {
   const config = configOverride ?? loadConfig();
-  buildClockifySecurityHeaders({ frameAncestors: [config.clockifyParentOrigin] });
+  const clockifySecurityHeaders = buildClockifySecurityHeaders({
+    frameAncestors: [config.clockifyParentOrigin],
+  });
   const logger = createLogger(config.logLevel);
   const db = openDatabase(config.databasePath);
   const rawStore = createSqliteInstallationStore(db);
@@ -190,35 +192,63 @@ export async function createApp(
 
   addon.registerHandler(ICON_PATH, "GET", async () => ({
     status: 200,
-    headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" },
+    headers: {
+      ...clockifySecurityHeaders,
+      "content-type": "image/svg+xml",
+      "cache-control": "public, max-age=86400",
+    },
     body: ICON,
   }));
   addon.registerHandler(STATIC_APP_JS_PATH, "GET", async () => {
     const body = staticText("./static/app.js");
     return body === undefined
-      ? { status: 500, body: "Static bundle is missing." }
+      ? {
+          status: 500,
+          headers: { ...clockifySecurityHeaders, "content-type": "text/plain; charset=utf-8" },
+          body: "Static bundle is missing.",
+        }
       : {
           status: 200,
-          headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" },
+          headers: {
+            ...clockifySecurityHeaders,
+            "content-type": "text/javascript; charset=utf-8",
+            "cache-control": "no-store",
+          },
           body,
         };
   });
   addon.registerHandler(STATIC_APP_CSS_PATH, "GET", async () => {
     const body = staticText("./static/app.css");
     return body === undefined
-      ? { status: 500, body: "Static stylesheet is missing." }
+      ? {
+          status: 500,
+          headers: { ...clockifySecurityHeaders, "content-type": "text/plain; charset=utf-8" },
+          body: "Static stylesheet is missing.",
+        }
       : {
           status: 200,
-          headers: { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" },
+          headers: {
+            ...clockifySecurityHeaders,
+            "content-type": "text/css; charset=utf-8",
+            "cache-control": "no-store",
+          },
           body,
         };
   });
   addon.registerHandler("/healthz", "GET", async () => {
     try {
       db.prepare("SELECT 1").get();
-      return { status: 200, body: { status: "ok", database: "ok" } };
+      return {
+        status: 200,
+        headers: { ...clockifySecurityHeaders, "content-type": "application/json; charset=utf-8" },
+        body: { status: "ok", database: "ok" },
+      };
     } catch {
-      return { status: 500, body: { status: "error", database: "error" } };
+      return {
+        status: 500,
+        headers: { ...clockifySecurityHeaders, "content-type": "application/json; charset=utf-8" },
+        body: { status: "error", database: "error" },
+      };
     }
   });
 

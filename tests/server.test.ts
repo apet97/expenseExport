@@ -1,4 +1,5 @@
 import { connect } from "node:net";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type Database from "better-sqlite3";
 import {
@@ -16,6 +17,7 @@ import {
 import { createAddonHttpServer, createApp } from "../src/server.js";
 import { createLogger } from "../src/log.js";
 import { componentHtml } from "../src/views.js";
+import { ICON_PATH, STATIC_APP_CSS_PATH, STATIC_APP_JS_PATH } from "../src/manifest.js";
 import type { PersistedInstallationContext } from "../src/store.js";
 
 let database: Database.Database | undefined;
@@ -394,6 +396,158 @@ describe("server skeleton", () => {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error === undefined ? resolve() : reject(error)));
       });
+    }
+  });
+
+  it("adds browser security headers to icon, static assets, and the health check", async () => {
+    const staticDir = new URL("../src/static/", import.meta.url);
+    const staticDirExisted = existsSync(staticDir);
+    const appJs = new URL("app.js", staticDir);
+    const appCss = new URL("app.css", staticDir);
+    const jsExisted = existsSync(appJs);
+    const cssExisted = existsSync(appCss);
+
+    const app = await createApp({
+      port: 8790,
+      publicBaseUrl: "https://example.invalid",
+      clockifyParentOrigin: "https://developer.clockify.me",
+      databasePath: ":memory:",
+      addonKey: "approval-pdf-export",
+      tokenEncryptionKeyHex: "55".repeat(32),
+      logLevel: "error",
+    });
+    database = app.db;
+
+    try {
+      const missingIcon = await app.addon.handle({ method: "GET", path: ICON_PATH, headers: {} });
+      const missingJs = await app.addon.handle({ method: "GET", path: STATIC_APP_JS_PATH, headers: {} });
+      const missingCss = await app.addon.handle({ method: "GET", path: STATIC_APP_CSS_PATH, headers: {} });
+      const missingHealth = await app.addon.handle({ method: "GET", path: "/healthz", headers: {} });
+
+      expect(missingIcon.status).toBe(200);
+      expect(missingHealth.status).toBe(200);
+      expect(missingJs.status).toBe(500);
+      expect(missingCss.status).toBe(500);
+
+      for (const response of [missingIcon, missingJs, missingCss, missingHealth]) {
+        expect(response.headers).toMatchObject({
+          "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff",
+        });
+      }
+
+      expect(missingJs.headers).toMatchObject({
+        "content-type": "text/plain; charset=utf-8",
+      });
+      expect(missingCss.headers).toMatchObject({
+        "content-type": "text/plain; charset=utf-8",
+      });
+
+      if (!staticDirExisted) mkdirSync(staticDir, { recursive: true });
+      if (!jsExisted) writeFileSync(appJs, "/* app */", "utf8");
+      if (!cssExisted) writeFileSync(appCss, "/* app */", "utf8");
+
+      const icon = await app.addon.handle({ method: "GET", path: ICON_PATH, headers: {} });
+      const js = await app.addon.handle({ method: "GET", path: STATIC_APP_JS_PATH, headers: {} });
+      const css = await app.addon.handle({ method: "GET", path: STATIC_APP_CSS_PATH, headers: {} });
+      const health = await app.addon.handle({ method: "GET", path: "/healthz", headers: {} });
+
+      expect(icon.status).toBe(200);
+      expect(js.status).toBe(200);
+      expect(css.status).toBe(200);
+      expect(health.status).toBe(200);
+
+      for (const response of [icon, js, css, health]) {
+        expect(response.headers).toMatchObject({
+          "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff",
+        });
+      }
+
+      expect(icon.headers).toMatchObject({
+        "content-type": "image/svg+xml",
+        "cache-control": "public, max-age=86400",
+      });
+      expect(js.headers).toMatchObject({
+        "content-type": "text/javascript; charset=utf-8",
+        "cache-control": "no-store",
+      });
+      expect(css.headers).toMatchObject({
+        "content-type": "text/css; charset=utf-8",
+        "cache-control": "no-store",
+      });
+      expect(health.headers).toMatchObject({
+        "content-type": "application/json; charset=utf-8",
+      });
+    } finally {
+      if (!jsExisted) rmSync(appJs, { force: true });
+      if (!cssExisted) rmSync(appCss, { force: true });
+      if (!staticDirExisted) rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
+
+  it("redacts nested secret fields and JWT values from structured logs", () => {
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const jwt = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJmaXh0dXJlIn0.signature";
+
+    try {
+      createLogger("debug").error("nested failure", {
+        user: { authToken: "installation-token", notes: `token ${jwt}` },
+        scopes: [{ apiKey: "key-1" }, { secret: "key-2" }],
+      });
+
+      const line = String(write.mock.calls[0]?.[0]);
+      expect(line).not.toContain("installation-token");
+      expect(line).not.toContain("key-1");
+      expect(line).not.toContain("key-2");
+      expect(line).not.toContain(jwt);
+      const parsed = JSON.parse(line);
+      expect(parsed.user).toEqual({ authToken: "[REDACTED]", notes: "token [REDACTED]" });
+      expect(parsed.scopes).toEqual([{ apiKey: "[REDACTED]" }, { secret: "[REDACTED]" }]);
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it("does not throw when logging circular or BigInt fields", () => {
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+
+    try {
+      const fields: Record<string, unknown> = { id: 123n, nested: { value: 456n } };
+      fields.self = fields;
+
+      createLogger("debug").error("circular or bigint", fields);
+
+      expect(write).toHaveBeenCalled();
+      const line = String(write.mock.calls[0]?.[0]);
+      expect(line).toContain("circular or bigint");
+      const parsed = JSON.parse(line);
+      expect(parsed.message).toBe("circular or bigint");
+      expect(parsed.fields).toContain("123n");
+      expect(parsed.fields).toContain("[Circular]");
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it("does not throw and serializes a nested invalid Date as null", () => {
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+
+    try {
+      const fields: Record<string, unknown> = {
+        user: { createdAt: new Date(NaN), name: "test" },
+      };
+
+      expect(() => createLogger("debug").error("invalid date", fields)).not.toThrow();
+
+      const line = String(write.mock.calls[0]?.[0]);
+      const parsed = JSON.parse(line);
+      expect(parsed.message).toBe("invalid date");
+      expect(parsed.user).toEqual({ createdAt: null, name: "test" });
+    } finally {
+      write.mockRestore();
     }
   });
 });

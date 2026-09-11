@@ -110,9 +110,10 @@ and no production deployment.
 - Installation tokens are AES-GCM encrypted before they are written to SQLite.
 - The iframe removes `auth_token` from the visible URL before its first API call and keeps the
   token in memory only.
-- Component, JSON, and PDF responses send `no-store`, `no-referrer`, and `nosniff`; component HTML
-  restricts its frame ancestor to `CLOCKIFY_PARENT_ORIGIN` and allows scripts, styles, and API
-  calls from this origin only.
+- Component, JSON, and PDF responses send the SDK's browser security baseline, including
+  `permissions-policy`, `referrer-policy`, `x-content-type-options`, and a
+  `Content-Security-Policy` with `frame-ancestors` restricted to `CLOCKIFY_PARENT_ORIGIN`;
+  static asset and health endpoint responses now also send the same baseline headers.
 - Run one replica. Export admission and installation state are process-local.
 
 ## Limits
