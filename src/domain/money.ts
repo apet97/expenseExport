@@ -107,15 +107,57 @@ export function aggregateExpenseMoney(
   };
 }
 
+// ISO 4217 minor-unit digit counts from SIX Group list-one.xml. Unknown codes default to 2.
+const CURRENCY_MINOR_UNITS: Record<string, number> = {
+  BIF: 0,
+  CLP: 0,
+  DJF: 0,
+  GNF: 0,
+  ISK: 0,
+  JPY: 0,
+  KMF: 0,
+  KRW: 0,
+  PYG: 0,
+  RWF: 0,
+  UGX: 0,
+  UYI: 0,
+  VND: 0,
+  VUV: 0,
+  XAF: 0,
+  XOF: 0,
+  XPF: 0,
+
+  BHD: 3,
+  IQD: 3,
+  JOD: 3,
+  KWD: 3,
+  LYD: 3,
+  OMR: 3,
+  TND: 3,
+
+  CLF: 4,
+  UYW: 4,
+};
+
+function getCurrencyMinorUnitDigits(currency: string): number {
+  return CURRENCY_MINOR_UNITS[currency] ?? 2;
+}
+
 export function formatMoney(total: CurrencyTotal): string {
-  if (!Number.isSafeInteger(total.minorUnits) || total.currency.trim() === "") {
+  const code = total.currency.trim().toUpperCase();
+  if (!Number.isSafeInteger(total.minorUnits) || code === "") {
     throw new AppError("DATA_INVALID");
   }
+  const fractionDigits = getCurrencyMinorUnitDigits(code);
   const sign = total.minorUnits < 0 ? "-" : "";
   const absolute = Math.abs(total.minorUnits);
-  const major = Math.floor(absolute / 100)
+  const divisor = 10 ** fractionDigits;
+  const major = Math.floor(absolute / divisor)
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  const minor = String(absolute % 100).padStart(2, "0");
-  return `${total.currency} ${sign}${major},${minor}`;
+  if (fractionDigits === 0) {
+    return `${code} ${sign}${major}`;
+  }
+  const minor = String(absolute % divisor).padStart(fractionDigits, "0");
+  return `${code} ${sign}${major},${minor}`;
 }

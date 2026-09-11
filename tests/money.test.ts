@@ -306,6 +306,28 @@ describe("rounding and formatting", () => {
       expect.objectContaining({ code: "DATA_INVALID" }),
     );
   });
+
+  it.each([
+    [{ currency: "JPY", minorUnits: 1_000 }, "JPY 1 000"],
+    [{ currency: "JPY", minorUnits: -123_456_789 }, "JPY -123 456 789"],
+    [{ currency: "KWD", minorUnits: 105_005 }, "KWD 105,005"],
+    [{ currency: "BHD", minorUnits: 123_456 }, "BHD 123,456"],
+    [{ currency: "USD", minorUnits: 123_456 }, "USD 1 234,56"],
+    [{ currency: "COP", minorUnits: 123_456 }, "COP 1 234,56"],
+    [{ currency: "JPY", minorUnits: 0 }, "JPY 0"],
+    [{ currency: "UYI", minorUnits: 1_000 }, "UYI 1 000"],
+    [{ currency: "KWD", minorUnits: 0 }, "KWD 0,000"],
+    [{ currency: "KWD", minorUnits: -105_005 }, "KWD -105,005"],
+    [{ currency: "ABC", minorUnits: 123 }, "ABC 1,23"],
+    [{ currency: "CLF", minorUnits: 1_234_567 }, "CLF 123,4567"],
+    [{ currency: "  KWD  ", minorUnits: 105_005 }, "KWD 105,005"],
+    [{ currency: "KPW", minorUnits: 1_000 }, "KPW 10,00"],
+    [{ currency: "MGA", minorUnits: 1_000 }, "MGA 10,00"],
+    [{ currency: "jpy", minorUnits: 1_000 }, "JPY 1 000"],
+    [{ currency: "  kwd  ", minorUnits: 105_005 }, "KWD 105,005"],
+  ])("formats money with currency-aware decimal places", (total, expected) => {
+    expect(formatMoney(total)).toBe(expected);
+  });
 });
 
 describe("expense money", () => {
