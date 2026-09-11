@@ -19,7 +19,7 @@ This file tracks the findings from `/Users/15x/Downloads/expenseExport-audit-rep
 | # | Finding | Fix summary | Commit |
 |---|---------|-------------|--------|
 | 6 | `buildClockifySecurityHeaders` is called and discarded | The returned headers are now captured and merged into the `icon`, `app.js`, `app.css`, and `healthz` custom responses. | `cc6f146` |
-| 7 | Admission lock is process-local | SQLite-backed admission lock with TTL per workspace. | `TBD` |
+| 7 | Admission lock is process-local | SQLite-backed admission lock with TTL per workspace. | `07ee2f6` |
 | 8 | Logger sanitizer is shallow and can throw | `sanitize` now recursively walks objects/arrays, redacts nested secret keys and JWTs, handles circular references, and `JSON.stringify` is wrapped in `try/catch` with a safe fallback. | `cc6f146` |
 | 9 | No graceful shutdown | `createApp` returns a `close()` function; `main.ts` registers `SIGTERM`/`SIGINT` handlers that close the server and database. | `06cdc21` |
 | 10 | SQLite `busy_timeout` is not configured | `openDatabase` now sets `busy_timeout = 5000` and `synchronous = NORMAL`. | `06cdc21` |
