@@ -299,22 +299,29 @@ export function drawTotalsBand(layout: PdfLayout, items: readonly TotalsItem[]):
   if (items.length === 0) return;
   const { doc } = layout;
   const columnWidth = layout.contentWidth / items.length;
+  const prepared = items.map((item) => ({
+    label: sanitizeForPdf(layout, item.label, "bold"),
+    valueLines: item.value.split("\n").map((line) =>
+      sanitizeForPdf(layout, line, "regular")
+    ),
+  }));
   let contentHeight = 0;
-  for (const item of items) {
+  for (const { label, valueLines } of prepared) {
     ensureRenderActive(layout);
-    const label = sanitizeForPdf(layout, item.label, "bold");
-    const value = sanitizeForPdf(layout, item.value, "regular");
     doc.font(BOLD_FONT).fontSize(7);
     const labelHeight = doc.heightOfString(label, { width: columnWidth - 12 });
     doc.font(REGULAR_FONT).fontSize(8);
-    const valueHeight = doc.heightOfString(value, { width: columnWidth - 12 });
+    const valueHeight = valueLines.reduce(
+      (total, line) => total + doc.heightOfString(line, { width: columnWidth - 12 }),
+      0,
+    );
     contentHeight = Math.max(contentHeight, labelHeight + valueHeight + 4);
   }
   const bandHeight = Math.max(38, contentHeight + 14);
   ensureSpace(layout, bandHeight + 10);
   const y = doc.y;
   doc.rect(layout.left, y, layout.contentWidth, bandHeight).fill(LIGHT_BAND);
-  items.forEach((item, index) => {
+  prepared.forEach(({ label, valueLines }, index) => {
     ensureRenderActive(layout);
     const x = layout.left + index * columnWidth + 6;
     const width = columnWidth - 12;
@@ -322,19 +329,19 @@ export function drawTotalsBand(layout: PdfLayout, items: readonly TotalsItem[]):
       .font(BOLD_FONT)
       .fontSize(7)
       .fillColor(GREY)
-      .text(sanitizeForPdf(layout, item.label, "bold"), x, y + 7, {
+      .text(label, x, y + 7, {
         width,
         align: "center",
       });
-    const valueY = doc.y + 2;
+    let valueY = doc.y + 2;
     doc
       .font(REGULAR_FONT)
       .fontSize(8)
-      .fillColor(DARK)
-      .text(sanitizeForPdf(layout, item.value, "regular"), x, valueY, {
-        width,
-        align: "center",
-      });
+      .fillColor(DARK);
+    for (const line of valueLines) {
+      doc.text(line, x, valueY, { width, align: "center" });
+      valueY = doc.y;
+    }
   });
   doc.x = layout.left;
   doc.y = y + bandHeight + 10;
@@ -358,16 +365,29 @@ export function drawZebraRow(layout: PdfLayout, options: ZebraRowOptions): void 
     doc.font(font).fontSize(fontSize);
     rowHeight = Math.max(rowHeight, doc.heightOfString(column, { width: Math.max(1, width - 8) }) + 10);
   });
+  const maxContentHeight = layout.bottom - layout.top;
+  const repeatHeader = options.repeatHeader;
+  let maxRowHeight = maxContentHeight;
+  if (repeatHeader !== undefined) {
+    const headerColumns = repeatHeader.columns.map((column) => sanitizeForPdf(layout, column, "bold"));
+    doc.font(BOLD_FONT).fontSize(7.5);
+    let repeatHeaderHeight = 22;
+    headerColumns.forEach((column, index) => {
+      const width = (layout.contentWidth * (options.widths[index] ?? 0)) / widthTotal;
+      repeatHeaderHeight = Math.max(repeatHeaderHeight, doc.heightOfString(column, { width: Math.max(1, width - 8) }) + 10);
+    });
+    maxRowHeight = Math.max(22, maxContentHeight - repeatHeaderHeight);
+  }
+  if (rowHeight > maxRowHeight) rowHeight = maxRowHeight;
   if (doc.y + rowHeight > layout.bottom) {
     addPage(layout);
-    const repeated = options.repeatHeader;
-    if (repeated !== undefined) {
+    if (repeatHeader !== undefined) {
       drawZebraRow(layout, {
-        columns: repeated.columns,
+        columns: repeatHeader.columns,
         widths: options.widths,
         rowIndex: 0,
         header: true,
-        ...(repeated.alignments === undefined ? {} : { alignments: repeated.alignments }),
+        ...(repeatHeader.alignments === undefined ? {} : { alignments: repeatHeader.alignments }),
       });
     }
   }
@@ -390,6 +410,8 @@ export function drawZebraRow(layout: PdfLayout, options: ZebraRowOptions): void 
       .text(column, x + 4, y + 5, {
         width: Math.max(1, width - 8),
         align: options.alignments?.[index] ?? "left",
+        height: rowHeight - 10,
+        ellipsis: true,
       });
     x += width;
   });

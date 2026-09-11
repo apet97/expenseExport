@@ -19,6 +19,8 @@ import {
   addPage,
   bufferPdf,
   createLayout,
+  drawTotalsBand,
+  drawZebraRow,
   sanitizeForPdf,
 } from "../src/pdf/layout.js";
 import { renderTimesheetPdf } from "../src/pdf/timesheet.js";
@@ -459,5 +461,146 @@ describe("PDF renderers", () => {
         deadlineAt: Date.now() - 1,
       }),
     ).rejects.toMatchObject({ code: "EXPORT_TIMEOUT" });
+  });
+
+  it("draws a long table row without spawning extra pages", async () => {
+    const layout = createLayout({
+      generatedAt: GENERATED_AT,
+      timeZone: TIME_ZONE,
+      totalsSource: "Oversized row fixture.",
+      signal: new AbortController().signal,
+      deadlineAt: Date.now() + 60_000,
+    });
+    const longCell = "x".repeat(2_001);
+    const bytes = await bufferPdf(layout, () => {
+      drawZebraRow(layout, {
+        columns: ["Label", longCell],
+        widths: [0.15, 0.85],
+        rowIndex: 1,
+        alignments: ["left", "left"],
+      });
+    });
+    const parsed = await parsePdf(bytes);
+    expect(parsed.pages).toBe(1);
+    expect(parsed.text).toContain("Label");
+    expect(parsed.text).toContain("x".repeat(100));
+    expect(parsed.text).not.toContain(longCell);
+  });
+
+  it("draws multi-currency totals on separate lines", async () => {
+    const layout = createLayout({
+      generatedAt: GENERATED_AT,
+      timeZone: TIME_ZONE,
+      totalsSource: "Multi-currency totals fixture.",
+      signal: new AbortController().signal,
+      deadlineAt: Date.now() + 60_000,
+    });
+    const bytes = await bufferPdf(layout, () => {
+      drawTotalsBand(layout, [{ label: "Amount", value: "EUR 12,34\nUSD 56,78" }]);
+    });
+    const parsed = await parsePdf(bytes);
+    expect(parsed.text).toContain("EUR 12,34");
+    expect(parsed.text).toContain("USD 56,78");
+    expect(parsed.text).not.toContain("EUR 12,34 USD 56,78");
+  });
+
+  it("draws a single-currency total on one line", async () => {
+    const layout = createLayout({
+      generatedAt: GENERATED_AT,
+      timeZone: TIME_ZONE,
+      totalsSource: "Single-currency totals fixture.",
+      signal: new AbortController().signal,
+      deadlineAt: Date.now() + 60_000,
+    });
+    const bytes = await bufferPdf(layout, () => {
+      drawTotalsBand(layout, [{ label: "Total", value: "EUR 100,00" }]);
+    });
+    const parsed = await parsePdf(bytes);
+    expect(parsed.text).toContain("Total");
+    expect(parsed.text).toContain("EUR 100,00");
+    expect(parsed.text).toContain("Total\nEUR 100,00");
+    expect(parsed.text.match(/EUR 100,00/g)).toHaveLength(1);
+  });
+
+  it("repeats the table header when an oversized row overflows", async () => {
+    const layout = createLayout({
+      generatedAt: GENERATED_AT,
+      timeZone: TIME_ZONE,
+      totalsSource: "Repeat header overflow fixture.",
+      signal: new AbortController().signal,
+      deadlineAt: Date.now() + 60_000,
+    });
+    const tableHeader = {
+      columns: ["Date", "Description"],
+      alignments: ["left", "left"] as const,
+    };
+    const hugeCell = "x".repeat(10_000);
+    const bytes = await bufferPdf(layout, () => {
+      drawZebraRow(layout, {
+        columns: tableHeader.columns,
+        widths: [0.15, 0.85],
+        rowIndex: 0,
+        header: true,
+        alignments: tableHeader.alignments,
+      });
+      drawZebraRow(layout, {
+        columns: ["filler", "filler"],
+        widths: [0.15, 0.85],
+        rowIndex: 1,
+        alignments: ["left", "left"],
+      });
+      drawZebraRow(layout, {
+        columns: ["2026-10-24", hugeCell],
+        widths: [0.15, 0.85],
+        rowIndex: 2,
+        alignments: ["left", "left"],
+        repeatHeader: tableHeader,
+      });
+    });
+    const parsed = await parsePdf(bytes);
+    expect(parsed.pages).toBe(2);
+    expect(parsed.text).toContain("Date");
+    expect(parsed.text).toContain("Description");
+    expect(parsed.text).toContain("x".repeat(100));
+    expect(parsed.text).not.toContain(hugeCell);
+    expect(parsed.text.match(/Date/g)).toHaveLength(2);
+    expect(parsed.text.match(/Description/g)).toHaveLength(2);
+  });
+
+  it("draws an oversized row with repeatHeader on a single page", async () => {
+    const layout = createLayout({
+      generatedAt: GENERATED_AT,
+      timeZone: TIME_ZONE,
+      totalsSource: "Repeat header fixture.",
+      signal: new AbortController().signal,
+      deadlineAt: Date.now() + 60_000,
+    });
+    const tableHeader = {
+      columns: ["Date", "Description"],
+      alignments: ["left", "left"] as const,
+    };
+    const hugeCell = "x".repeat(10_000);
+    const bytes = await bufferPdf(layout, () => {
+      drawZebraRow(layout, {
+        columns: tableHeader.columns,
+        widths: [0.15, 0.85],
+        rowIndex: 0,
+        header: true,
+        alignments: tableHeader.alignments,
+      });
+      drawZebraRow(layout, {
+        columns: ["2026-10-24", hugeCell],
+        widths: [0.15, 0.85],
+        rowIndex: 1,
+        alignments: ["left", "left"],
+        repeatHeader: tableHeader,
+      });
+    });
+    const parsed = await parsePdf(bytes);
+    expect(parsed.pages).toBe(1);
+    expect(parsed.text).toContain("Date");
+    expect(parsed.text).toContain("Description");
+    expect(parsed.text).toContain("x".repeat(100));
+    expect(parsed.text).not.toContain(hugeCell);
   });
 });
