@@ -118,7 +118,7 @@ and no production deployment.
 
 ## Limits
 
-- Paging: 200 rows per page, at most 100 pages and 20,000 rows per dataset; 2,000,000 code points
+- Paging: 200 rows per page, at most 100 pages and 20,000 rows per export (shared across users, time entries, expenses, and approvals); 2,000,000 code points
   of rendered text.
 - Receipts: batches of four, 15 s and 10 MiB per receipt, 20 MiB accepted in total. Receipts that
   miss the limit are listed as omitted in the PDF.

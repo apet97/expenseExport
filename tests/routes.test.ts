@@ -272,6 +272,7 @@ async function createHarness(options: HarnessOptions = {}) {
   const baseDependencies = {
     buildClient: vi.fn(() => client),
     collectUserDirectory: vi.fn(async () => directoryFixture),
+    collectApprovals: vi.fn<ExportRouteDependencies["collectApprovals"]>(async () => []),
     collectTimesheetData: vi.fn(async (_client, _workspaceId, users, chosen) =>
       timesheetBundle(users, chosen)),
     collectExpenseMetadata: vi.fn(async (_client, _workspaceId, users, chosen) =>
@@ -629,6 +630,8 @@ describe("request validation and capability gates", () => {
       expect.any(Object),
       selection,
       expect.any(AbortSignal),
+      expect.any(Object),
+      undefined,
     );
 
     const boundarySelection = { ...selection, userId: "😀".repeat(128) };
@@ -648,6 +651,8 @@ describe("request validation and capability gates", () => {
       expect.any(Object),
       boundarySelection,
       expect.any(AbortSignal),
+      expect.any(Object),
+      undefined,
     );
   });
 
@@ -753,6 +758,8 @@ describe("successful users and PDF responses", () => {
       directoryFixture,
       selection,
       directoryCall[2],
+      directoryCall[3],
+      undefined,
     );
     expect(harness.dependencies.renderTimesheetPdf).toHaveBeenCalledWith(bundle, {
       generatedAt: FIXED_NOW.toISOString(),
@@ -810,6 +817,8 @@ describe("successful users and PDF responses", () => {
       directoryFixture,
       selection,
       directoryCall[2],
+      directoryCall[3],
+      undefined,
     );
     expect(downloadExpenseReceipts).toHaveBeenCalledWith(
       harness.client,

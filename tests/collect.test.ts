@@ -3,9 +3,11 @@ import type { ClockifyInstallationContext } from "@apet97/clockify-addon-sdk/clo
 import type { PersistedInstallationContext } from "../src/store.js";
 import { buildClockifyClient } from "../src/clockify/client.js";
 import {
+  collectApprovals,
   collectExpenseMetadata,
   collectTimesheetData,
   collectUserDirectory,
+  createRecordCounter,
   downloadExpenseReceipts,
 } from "../src/clockify/collect.js";
 import type {
@@ -769,6 +771,41 @@ describe("record identity and limits", () => {
       "DATA_LIMIT_EXCEEDED",
     );
   });
+
+  it("enforces the shared record counter across directory and timesheet data", async () => {
+    const counter = createRecordCounter();
+    const directoryFixture = createApiFixture({
+      workspace: rawWorkspace({ features: [] }),
+    });
+    const directory = await collectUserDirectory(
+      directoryFixture.client,
+      WORKSPACE_ID,
+      new AbortController().signal,
+      counter,
+    );
+    expect(counter.total).toBe(1);
+
+    const running = Array.from({ length: 20_001 }, (_, index) =>
+      rawTimeEntry(`running-${index}`, {
+        timeInterval: { start: "2026-10-25T08:00:00Z", end: null },
+      }),
+    );
+    const timeFixture = createApiFixture({
+      timeEntries: () => ({ body: running }),
+    });
+
+    await expectAppErrorCode(
+      collectTimesheetData(
+        timeFixture.client,
+        WORKSPACE_ID,
+        directory,
+        selection,
+        new AbortController().signal,
+        counter,
+      ),
+      "DATA_LIMIT_EXCEEDED",
+    );
+  });
 });
 
 describe("capabilities and approval requests", () => {
@@ -796,7 +833,67 @@ describe("capabilities and approval requests", () => {
     expect(expense.approvalContext.approvalsAvailable).toBe(false);
   });
 
-  it("requests all three statuses with the exact product-specific combined type sets", async () => {
+  it("shares a single combined approval fetch between both bundles", async () => {
+    const counter = createRecordCounter();
+    const directory = await directoryWith();
+    const fixture = createApiFixture({
+      approvals: (_page, url) => ({
+        body:
+          url.searchParams.get("status") === "PENDING"
+            ? [rawApproval("shared-approval", "TIMESHEET_AND_EXPENSE")]
+            : [],
+      }),
+    });
+
+    const candidates = await collectApprovals(
+      fixture.client,
+      WORKSPACE_ID,
+      USER_ID,
+      selection,
+      "Europe/Belgrade",
+      new AbortController().signal,
+      counter,
+      ["TIMESHEET", "EXPENSE", "TIMESHEET_AND_EXPENSE"] as const,
+    );
+
+    const timesheet = await collectTimesheetData(
+      fixture.client,
+      WORKSPACE_ID,
+      directory,
+      selection,
+      new AbortController().signal,
+      counter,
+      candidates,
+    );
+    const expense = await collectExpenseMetadata(
+      fixture.client,
+      WORKSPACE_ID,
+      directory,
+      selection,
+      new AbortController().signal,
+      counter,
+      candidates,
+    );
+
+    const calls = approvalRequests(fixture.requests);
+    expect(calls).toHaveLength(3);
+    expect(calls.map((call) => call.url.searchParams.getAll("types"))).toEqual([
+      ["TIMESHEET", "EXPENSE", "TIMESHEET_AND_EXPENSE"],
+      ["TIMESHEET", "EXPENSE", "TIMESHEET_AND_EXPENSE"],
+      ["TIMESHEET", "EXPENSE", "TIMESHEET_AND_EXPENSE"],
+    ]);
+    expect(calls.map((call) => call.url.searchParams.get("status"))).toEqual([
+      "PENDING",
+      "APPROVED",
+      "WITHDRAWN_APPROVAL",
+    ]);
+    expect(timesheet.approvalContext.exactApprovalHistory).toHaveLength(1);
+    expect(expense.approvalContext.exactApprovalHistory).toHaveLength(1);
+    expect(timesheet.approvalContext.exactApprovalHistory[0]!.id).toBe("shared-approval");
+    expect(expense.approvalContext.exactApprovalHistory[0]!.id).toBe("shared-approval");
+  });
+
+  it("fetches approvals independently when no shared candidates are supplied", async () => {
     const directory = await directoryWith();
     const fixture = createApiFixture();
 
@@ -996,8 +1093,8 @@ describe("abort ownership and receipt batching", () => {
     controller.abort(reason);
 
     await expect(pending).rejects.toBe(reason);
-    expect(fixture.requests[0]?.signal.aborted).toBe(true);
-    expect(fixture.requests[0]?.signal.reason).toBe(reason);
+    expect(controller.signal.aborted).toBe(true);
+    expect(controller.signal.reason).toBe(reason);
   });
 
   it("runs receipt downloads in stable batches of at most four", async () => {

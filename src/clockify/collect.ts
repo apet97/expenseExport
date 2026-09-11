@@ -46,7 +46,6 @@ const MAX_TOTAL_RECEIPT_BYTES = 20 * 1024 * 1024;
 const RECEIPT_CONCURRENCY = 4;
 const RECEIPT_ITEM_TIMEOUT_MS = 15_000;
 
-type ApprovalKind = "timesheet" | "expense";
 function parseLastPage(headers: Headers): boolean {
   const raw = headers.get("Last-Page");
   if (raw === null) {
@@ -73,10 +72,22 @@ async function collectBarePages<T>(
   }
 }
 
-function incrementRecordCount(current: number): number {
-  const next = current + 1;
-  if (next > MAX_RECORDS) throw new AppError("DATA_LIMIT_EXCEEDED");
-  return next;
+export interface RecordCounter {
+  readonly total: number;
+  increment(): void;
+}
+
+export function createRecordCounter(): RecordCounter {
+  let total = 0;
+  return {
+    get total() {
+      return total;
+    },
+    increment() {
+      total += 1;
+      if (total > MAX_RECORDS) throw new AppError("DATA_LIMIT_EXCEEDED");
+    },
+  };
 }
 
 function addUniqueId(ids: Set<string>, id: string): void {
@@ -109,22 +120,19 @@ function approvalTextForBudget(context: ApprovalContext): string[] {
   ]);
 }
 
-async function collectApprovals(
+export async function collectApprovals(
   client: ClockifyClient,
   workspaceId: string,
   userId: string,
-  kind: ApprovalKind,
   selection: Selection,
   timeZone: string,
   signal: AbortSignal,
-): Promise<ApprovalContext> {
+  recordCounter: RecordCounter,
+  allowedTypes: readonly ClockifyApi.ApprovalRequestType[],
+): Promise<ApprovalCandidate[]> {
   const candidates: ApprovalCandidate[] = [];
   const ids = new Set<string>();
-  let count = 0;
-  const types: ClockifyApi.ApprovalRequestType[] =
-    kind === "timesheet"
-      ? ["TIMESHEET", "TIMESHEET_AND_EXPENSE"]
-      : ["EXPENSE", "TIMESHEET_AND_EXPENSE"];
+  const types: ClockifyApi.ApprovalRequestType[] = [...allowedTypes];
   const statuses: readonly ClockifyApi.ApprovalRequestFilterState[] = [
     "PENDING",
     "APPROVED",
@@ -147,7 +155,7 @@ async function collectApprovals(
           { abortSignal: signal },
         ),
       (raw) => {
-        count = incrementRecordCount(count);
+        recordCounter.increment();
         const id = readApprovalId(raw);
         if (id !== null) addUniqueId(ids, id);
         candidates.push(normalizeApproval(raw));
@@ -155,24 +163,19 @@ async function collectApprovals(
     );
   }
 
-  return buildApprovalContext(candidates, {
-    userId,
-    allowedTypes: types,
-    startDate: selection.startDate,
-    endDate: selection.endDate,
-    timeZone,
-  });
+  return candidates;
 }
 
 export async function collectUserDirectory(
   client: ClockifyClient,
   workspaceId: string,
   signal: AbortSignal,
+  recordCounter?: RecordCounter,
 ): Promise<UserDirectory> {
+  const counter = recordCounter ?? createRecordCounter();
   const users: UserDirectory["users"][number][] = [];
   const userIds = new Set<string>();
   const warnings: string[] = [];
-  let count = 0;
 
   await collectBarePages(
     (page) =>
@@ -187,7 +190,7 @@ export async function collectUserDirectory(
         { abortSignal: signal },
       ),
     (raw) => {
-      count = incrementRecordCount(count);
+      counter.increment();
       const result = normalizeUser(raw);
       addUniqueId(userIds, result.user.id);
       users.push(result.user);
@@ -220,12 +223,14 @@ export async function collectTimesheetData(
   directory: UserDirectory,
   selection: Selection,
   signal: AbortSignal,
+  recordCounter?: RecordCounter,
+  approvalCandidates?: ApprovalCandidate[],
 ): Promise<TimesheetBundle> {
+  const counter = recordCounter ?? createRecordCounter();
   const user = selectedUser(directory, selection.userId);
   const interval = resolveInterval(selection, user.timeZone, user.weekStart);
   const entries: NormalizedTimeEntry[] = [];
   const entryIds = new Set<string>();
-  let count = 0;
   let excludedRunningCount = 0;
 
   await collectBarePages(
@@ -243,7 +248,7 @@ export async function collectTimesheetData(
         { abortSignal: signal },
       ),
     (raw) => {
-      count = incrementRecordCount(count);
+      counter.increment();
       const result = normalizeTimeEntry(raw, { userId: user.id, workspaceId }, user.timeZone);
       addUniqueId(entryIds, result.kind === "running" ? result.id : result.entry.id);
       if (result.kind === "running") {
@@ -264,14 +269,25 @@ export async function collectTimesheetData(
   );
 
   const approvals = directory.capabilities.approvals
-    ? await collectApprovals(
-        client,
-        workspaceId,
-        user.id,
-        "timesheet",
-        selection,
-        user.timeZone,
-        signal,
+    ? buildApprovalContext(
+        approvalCandidates ??
+          (await collectApprovals(
+            client,
+            workspaceId,
+            user.id,
+            selection,
+            user.timeZone,
+            signal,
+            counter,
+            ["TIMESHEET", "TIMESHEET_AND_EXPENSE"] as const,
+          )),
+        {
+          userId: user.id,
+          allowedTypes: ["TIMESHEET", "TIMESHEET_AND_EXPENSE"] as const,
+          startDate: selection.startDate,
+          endDate: selection.endDate,
+          timeZone: user.timeZone,
+        },
       )
     : {
         approvalsAvailable: false,
@@ -313,7 +329,10 @@ export async function collectExpenseMetadata(
   directory: UserDirectory,
   selection: Selection,
   signal: AbortSignal,
+  recordCounter?: RecordCounter,
+  approvalCandidates?: ApprovalCandidate[],
 ): Promise<ExpenseBundle> {
+  const counter = recordCounter ?? createRecordCounter();
   const user = selectedUser(directory, selection.userId);
   const interval = resolveInterval(selection, user.timeZone, user.weekStart);
   const defaults = directory.workspace.currencies.filter((currency) => currency.isDefault);
@@ -323,7 +342,6 @@ export async function collectExpenseMetadata(
   const expenseCurrency = defaults[0]!.code;
   const expenses: NormalizedExpense[] = [];
   const expenseIds = new Set<string>();
-  let count = 0;
 
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     const { data, headers } = await withResponse(
@@ -335,7 +353,7 @@ export async function collectExpenseMetadata(
     const rows = readExpenseEnvelopeRows(data);
     const lastPage = parseLastPage(headers);
     for (const raw of rows) {
-      count = incrementRecordCount(count);
+      counter.increment();
       const expense = normalizeExpense(raw, { userId: user.id, workspaceId }, user.timeZone);
       addUniqueId(expenseIds, expense.id);
       if (
@@ -352,14 +370,25 @@ export async function collectExpenseMetadata(
   expenses.sort((left, right) => right.localDate.localeCompare(left.localDate) || left.id.localeCompare(right.id));
 
   const approvals = directory.capabilities.approvals
-    ? await collectApprovals(
-        client,
-        workspaceId,
-        user.id,
-        "expense",
-        selection,
-        user.timeZone,
-        signal,
+    ? buildApprovalContext(
+        approvalCandidates ??
+          (await collectApprovals(
+            client,
+            workspaceId,
+            user.id,
+            selection,
+            user.timeZone,
+            signal,
+            counter,
+            ["EXPENSE", "TIMESHEET_AND_EXPENSE"] as const,
+          )),
+        {
+          userId: user.id,
+          allowedTypes: ["EXPENSE", "TIMESHEET_AND_EXPENSE"] as const,
+          startDate: selection.startDate,
+          endDate: selection.endDate,
+          timeZone: user.timeZone,
+        },
       )
     : {
         approvalsAvailable: false,

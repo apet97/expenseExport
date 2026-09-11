@@ -25,13 +25,17 @@ import {
 import { buildClockifyClient } from "../clockify/client.js";
 import {
   RECEIPT_PHASE_TIMEOUT_REASON,
+  collectApprovals,
   collectExpenseMetadata,
   collectTimesheetData,
   collectUserDirectory,
+  createRecordCounter,
   downloadExpenseReceipts,
   isRawAbortError,
+  type RecordCounter,
 } from "../clockify/collect.js";
 import { AppError, type AppErrorCode } from "../domain/errors.js";
+import type { ApprovalCandidate } from "../domain/approvals.js";
 import type { ReceiptResult, Selection, UserDirectory } from "../domain/model.js";
 import { parseCalendarDate } from "../domain/time.js";
 import type { Logger } from "../log.js";
@@ -71,6 +75,7 @@ const ERROR_STATUS: Readonly<Record<AppErrorCode, number>> = {
 export interface ExportRouteDependencies {
   readonly buildClient: typeof buildClockifyClient;
   readonly collectUserDirectory: typeof collectUserDirectory;
+  readonly collectApprovals: typeof collectApprovals;
   readonly collectTimesheetData: typeof collectTimesheetData;
   readonly collectExpenseMetadata: typeof collectExpenseMetadata;
   readonly downloadExpenseReceipts: typeof downloadExpenseReceipts;
@@ -81,6 +86,7 @@ export interface ExportRouteDependencies {
 export const defaultExportDependencies: ExportRouteDependencies = {
   buildClient: buildClockifyClient,
   collectUserDirectory,
+  collectApprovals,
   collectTimesheetData,
   collectExpenseMetadata,
   downloadExpenseReceipts,
@@ -393,6 +399,8 @@ interface ExportRun {
   readonly overall: Deadline;
   readonly data: Deadline;
   readonly metadataSignal: AbortSignal;
+  readonly recordCounter: RecordCounter;
+  readonly approvalCandidates?: ApprovalCandidate[];
   readonly admittedAt: number;
   readonly renderOptions: {
     readonly generatedAt: string;
@@ -406,7 +414,7 @@ async function handleTimesheetExport(
   run: ExportRun,
 ): Promise<AddonResponse> {
   const { dependencies } = context;
-  const { viewer, selection, client, directory, overall, data, metadataSignal } = run;
+  const { viewer, selection, client, directory, overall, data, metadataSignal, recordCounter, approvalCandidates } = run;
 
   const bundle = await dependencies.collectTimesheetData(
     client,
@@ -414,6 +422,8 @@ async function handleTimesheetExport(
     directory,
     selection,
     metadataSignal,
+    recordCounter,
+    approvalCandidates,
   );
   overall.check();
   data.check();
@@ -432,7 +442,7 @@ async function handleExpenseExport(
   run: ExportRun,
 ): Promise<AddonResponse> {
   const { dependencies } = context;
-  const { viewer, selection, client, directory, overall, data, metadataSignal } = run;
+  const { viewer, selection, client, directory, overall, data, metadataSignal, recordCounter, approvalCandidates } = run;
   if (!directory.capabilities.expenses) throw new AppError("FEATURE_UNAVAILABLE");
 
   const bundle = await dependencies.collectExpenseMetadata(
@@ -441,6 +451,8 @@ async function handleExpenseExport(
     directory,
     selection,
     metadataSignal,
+    recordCounter,
+    approvalCandidates,
   );
   overall.check();
   data.check();
@@ -505,16 +517,43 @@ async function handleExport(
     overall.start();
     const metadataSignal = AbortSignal.any([overall.signal, data.signal]);
     const client = context.dependencies.buildClient(installation);
+    const recordCounter = createRecordCounter();
     overall.check();
     data.check();
     const directory = await context.dependencies.collectUserDirectory(
       client,
       viewer.workspaceId,
       metadataSignal,
+      recordCounter,
     );
     overall.check();
     data.check();
     assertInstallationStillActive(context, viewer);
+
+    if (kind === "expenses" && !directory.capabilities.expenses) {
+      throw new AppError("FEATURE_UNAVAILABLE");
+    }
+
+    let approvalCandidates: ApprovalCandidate[] | undefined;
+    if (directory.capabilities.approvals) {
+      const selectedUser = directory.users.find((user) => user.id === selection.userId);
+      if (selectedUser === undefined) throw new AppError("INVALID_REQUEST");
+      const allowedTypes =
+        kind === "timesheet"
+          ? (["TIMESHEET", "TIMESHEET_AND_EXPENSE"] as const)
+          : (["EXPENSE", "TIMESHEET_AND_EXPENSE"] as const);
+
+      approvalCandidates = await context.dependencies.collectApprovals(
+        client,
+        viewer.workspaceId,
+        selection.userId,
+        selection,
+        selectedUser.timeZone,
+        metadataSignal,
+        recordCounter,
+        allowedTypes,
+      );
+    }
 
     const run: ExportRun = {
       viewer,
@@ -524,12 +563,14 @@ async function handleExport(
       overall,
       data,
       metadataSignal,
+      recordCounter,
       admittedAt,
       renderOptions: {
         generatedAt: new Date(admittedAt).toISOString(),
         signal: overall.signal,
         deadlineAt: overall.deadlineAt,
       },
+      ...(approvalCandidates !== undefined ? { approvalCandidates } : {}),
     };
     return kind === "timesheet"
       ? await handleTimesheetExport(context, run)
