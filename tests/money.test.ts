@@ -162,6 +162,105 @@ describe("aggregate rate money", () => {
       ]),
     ).toThrowError(expect.objectContaining({ code: "DATA_LIMIT_EXCEEDED" }));
   });
+
+  it("tracks breaks as non-worked, non-time-off, non-billable, and non-cost", () => {
+    const totals = aggregateRateMoney([
+      entry("regular", {
+        durationMs: 3_600_000,
+        hourlyRate: { amount: 1_000, currency: "USD" },
+        costRate: { amount: 500, currency: "USD" },
+      }),
+      entry("break", {
+        type: "BREAK",
+        durationMs: 3_600_000,
+        billable: false,
+        hourlyRate: { amount: 1_000, currency: "USD" },
+        costRate: { amount: 500, currency: "USD" },
+      }),
+      entry("holiday", {
+        type: "HOLIDAY",
+        durationMs: 3_600_000,
+        billable: true,
+        hourlyRate: { amount: 1_000, currency: "USD" },
+        costRate: { amount: 500, currency: "USD" },
+      }),
+    ]);
+
+    expect(totals.time).toEqual({
+      trackedMs: 10_800_000,
+      workedMs: 3_600_000,
+      timeOffMs: 3_600_000,
+      billableMs: 7_200_000,
+    });
+    expect(totals.amount).toEqual({
+      available: true,
+      totals: [{ currency: "USD", minorUnits: 2_000 }],
+      unavailableReason: null,
+    });
+    expect(totals.cost).toEqual({
+      available: true,
+      totals: [{ currency: "USD", minorUnits: 1_000 }],
+      unavailableReason: null,
+    });
+  });
+
+  it("counts a non-billable HOLIDAY toward time off but not billable time or amount", () => {
+    const totals = aggregateRateMoney([
+      entry("holiday-non-billable", {
+        type: "HOLIDAY",
+        durationMs: 3_600_000,
+        billable: false,
+        hourlyRate: { amount: 1_000, currency: "USD" },
+        costRate: { amount: 500, currency: "USD" },
+      }),
+    ]);
+
+    expect(totals.time).toEqual({
+      trackedMs: 3_600_000,
+      workedMs: 0,
+      timeOffMs: 3_600_000,
+      billableMs: 0,
+    });
+    expect(totals.amount).toEqual({
+      available: true,
+      totals: [],
+      unavailableReason: null,
+    });
+    expect(totals.cost).toEqual({
+      available: true,
+      totals: [{ currency: "USD", minorUnits: 500 }],
+      unavailableReason: null,
+    });
+  });
+
+  it("tracks a pure BREAK entry without adding to amount or cost", () => {
+    const totals = aggregateRateMoney([
+      entry("break-only", {
+        type: "BREAK",
+        durationMs: 3_600_000,
+        billable: false,
+        hourlyRate: { amount: 1_000, currency: "USD" },
+        costRate: { amount: 500, currency: "USD" },
+      }),
+    ]);
+
+    expect(totals.time).toEqual({
+      trackedMs: 3_600_000,
+      workedMs: 0,
+      timeOffMs: 0,
+      billableMs: 0,
+    });
+    expect(totals.amount).toEqual({
+      available: true,
+      totals: [],
+      unavailableReason: null,
+    });
+    expect(totals.cost).toEqual({
+      available: true,
+      totals: [],
+      unavailableReason: null,
+    });
+  });
 });
 
 describe("rounding and formatting", () => {

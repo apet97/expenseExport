@@ -59,7 +59,8 @@ export function aggregateRateMoney(
   for (const entry of entries) {
     trackedMs += entry.durationMs;
     if (entry.type === "REGULAR") workedMs += entry.durationMs;
-    if (entry.type === "TIME_OFF") timeOffMs += entry.durationMs;
+    // Holidays are counted like time off; breaks count only as tracked time.
+    if (entry.type === "TIME_OFF" || entry.type === "HOLIDAY") timeOffMs += entry.durationMs;
     if (entry.billable) billableMs += entry.durationMs;
   }
   for (const value of [trackedMs, workedMs, timeOffMs, billableMs]) {
@@ -75,7 +76,7 @@ export function aggregateRateMoney(
     ),
     cost: aggregateRates(
       entries,
-      () => true,
+      (entry) => entry.type !== "BREAK", // Breaks are non-counted and do not contribute to cost.
       (entry) => entry.costRate,
       "Cost is unavailable because a contributing cost rate is missing.",
     ),

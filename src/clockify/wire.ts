@@ -351,7 +351,7 @@ export function normalizeTimeEntry(
     return dataInvalid();
   }
 
-  const billable = requireBoolean(source.billable);
+  const rawBillable = requireBoolean(source.billable);
   const description = requireString(source.description);
   const interval = requireRecord(source.timeInterval);
   const start = parseInstant(interval.start);
@@ -370,9 +370,15 @@ export function normalizeTimeEntry(
   if (typeof source.type !== "string") {
     return dataInvalid();
   }
+  let billable = rawBillable;
   let type: NormalizedTimeEntry["type"];
   if (source.type === "REGULAR") {
     type = "REGULAR";
+  } else if (source.type === "BREAK") {
+    type = "BREAK";
+    billable = false; // Breaks are tracked but never billable.
+  } else if (source.type === "HOLIDAY") {
+    type = "HOLIDAY";
   } else if (source.type === "TIME_OFF" || source.type === "TIMEOFF") {
     type = "TIME_OFF";
   } else {

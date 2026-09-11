@@ -8,7 +8,7 @@ or approvals, and it stores nothing except the encrypted installation token.
 
 ## Features
 
-- Timesheet PDF: completed regular and Time Off entries, approval history for the exact range,
+- Timesheet PDF: completed regular, break, holiday, and Time Off entries, approval history for the exact range,
   computed Amount and Cost totals grouped by rate currency, a tracked-time chart, and a project
   summary.
 - Expense PDF: expense totals in the workspace default currency, with accepted PNG or JPEG

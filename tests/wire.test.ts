@@ -132,7 +132,33 @@ describe("normalizeTimeEntry", () => {
     ).toEqual({ kind: "running", id: "entry-1" });
   });
 
-  it.each(["BREAK", "HOLIDAY", "OVERTIME", "FUTURE_TYPE"])(
+  it.each(["BREAK", "HOLIDAY"])("normalizes %s as a completed entry", (type) => {
+    const result = normalizeTimeEntry(timeEntry({ type }), EXPECTED_IDS, "UTC");
+    expect(result.kind).toBe("entry");
+    if (result.kind === "entry") {
+      expect(result.entry.type).toBe(type);
+      if (type === "HOLIDAY") {
+        expect(result.entry.billable).toBe(true);
+      }
+    }
+  });
+
+  it.each([true, false])(
+    "forces BREAK entries to be non-billable when the source billable flag is %s",
+    (sourceBillable) => {
+      const result = normalizeTimeEntry(
+        timeEntry({ type: "BREAK", billable: sourceBillable }),
+        EXPECTED_IDS,
+        "UTC",
+      );
+      expect(result.kind).toBe("entry");
+      if (result.kind === "entry") {
+        expect(result.entry.billable).toBe(false);
+      }
+    },
+  );
+
+  it.each(["OVERTIME", "FUTURE_TYPE"])(
     "fails closed for completed type %s",
     (type) => {
       expectCode(

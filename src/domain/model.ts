@@ -55,7 +55,7 @@ export interface UserDirectory {
   readonly warnings: readonly string[];
 }
 
-export type NormalizedEntryType = "REGULAR" | "TIME_OFF";
+export type NormalizedEntryType = "REGULAR" | "BREAK" | "HOLIDAY" | "TIME_OFF";
 
 export interface Rate {
   readonly amount: number;
