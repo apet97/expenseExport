@@ -303,9 +303,23 @@ describe("normalizeExpense", () => {
   });
 
   it.each([
+    ["UTC", "2026-08-10T00:00:00Z"],
+    ["Europe/Belgrade", "2026-08-09T22:00:00Z"],
+    ["Pacific/Auckland", "2026-08-09T12:00:00Z"],
+    ["America/Los_Angeles", "2026-08-10T07:00:00Z"],
+    ["Asia/Kolkata", "2026-08-09T18:30:00Z"],
+  ])("accepts yyyy-MM-dd expense dates and synthesizes local midnight in %s", (timeZone, expectedInstant) => {
+    const result = normalizeExpense(expense({ date: "2026-08-10" }), EXPECTED_IDS, timeZone);
+    expect(result).toMatchObject({
+      dateInstant: expectedInstant,
+      localDate: "2026-08-10",
+    });
+  });
+
+  it.each([
     ["missing ID", { id: "" }],
     ["wrong user", { userId: "user-2" }],
-    ["date only", { date: "2026-08-10" }],
+    ["invalid calendar date only", { date: "2026-02-30" }],
     ["invalid calendar instant", { date: "2026-02-30T00:00:00Z" }],
     ["missing offset", { date: "2026-08-10T00:00:00" }],
     ["NaN total", { total: Number.NaN }],
@@ -448,6 +462,15 @@ describe("approval and envelope wire guards", () => {
         owner: { userId: "user-1" },
         type: "TIMESHEET",
         dateRange: { start: "bad", end: "2026-08-10T00:00:00Z" },
+        status: { state: "APPROVED" },
+      },
+    }),
+    approval({
+      approvalRequest: {
+        id: "approval-1",
+        owner: { userId: "user-1" },
+        type: "TIMESHEET",
+        dateRange: { start: "2026-08-10", end: "2026-08-10T23:59:59Z" },
         status: { state: "APPROVED" },
       },
     }),

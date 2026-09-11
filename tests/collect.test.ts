@@ -896,6 +896,35 @@ describe("expense envelopes, local dates, and default currency", () => {
     expect(bundle.grandTotal.currency).toBe("EUR");
   });
 
+  it("accepts date-only expense dates and filters them by the user's local date", async () => {
+    const directory = await directoryWith({ features: ["EXPENSES"] });
+    const rows = [
+      rawExpense("inside", { date: "2026-10-25" }),
+      rawExpense("outside-before", { date: "2026-10-24" }),
+      rawExpense("outside-after", { date: "2026-10-26" }),
+    ];
+    const fixture = createApiFixture({
+      expenses: () => ({
+        body: {
+          expenses: { expenses: rows, count: 9_999 },
+          dailyTotals: [{ date: "ignored", amount: 99_999 }],
+          weeklyTotals: [{ date: "ignored", amount: 99_999 }],
+        },
+      }),
+    });
+
+    const bundle = await collectExpenseMetadata(
+      fixture.client,
+      WORKSPACE_ID,
+      directory,
+      selection,
+      new AbortController().signal,
+    );
+
+    expect(bundle.expenses.map((expense) => expense.id)).toEqual(["inside"]);
+    expect(bundle.expenses.map((expense) => expense.localDate)).toEqual(["2026-10-25"]);
+  });
+
   it.each([
     ["missing", []],
     ["ambiguous", [{ code: "EUR", isDefault: true }, { code: "USD", isDefault: true }]],

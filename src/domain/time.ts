@@ -2,7 +2,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { AppError } from "./errors.js";
 import type { ResolvedInterval, Selection, WeekStart } from "./model.js";
 
-const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+export const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function invalidRequest(): never {
   throw new AppError("INVALID_REQUEST");
@@ -19,7 +19,7 @@ export function parseCalendarDate(value: string): Temporal.PlainDate {
   }
 }
 
-function startOfDay(date: Temporal.PlainDate, timeZone: string): Temporal.Instant {
+export function startOfDay(date: Temporal.PlainDate, timeZone: string): Temporal.Instant {
   try {
     return date
       .toZonedDateTime({ timeZone, plainTime: Temporal.PlainTime.from("00:00") })

@@ -1,6 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 
 import { AppError } from "../domain/errors.js";
+import { CALENDAR_DATE, startOfDay } from "../domain/time.js";
 import type {
   ApprovalRequestType,
   ApprovalState,
@@ -138,15 +139,25 @@ function requireBoolean(value: unknown): boolean {
   return value;
 }
 
-function parseInstant(value: unknown): Temporal.Instant {
-  if (typeof value !== "string" || !RFC3339_INSTANT.test(value)) {
+function parseInstant(value: unknown, timeZone?: string): Temporal.Instant {
+  if (typeof value !== "string") {
     return dataInvalid();
   }
-  try {
-    return Temporal.Instant.from(value);
-  } catch {
-    return dataInvalid();
+  if (RFC3339_INSTANT.test(value)) {
+    try {
+      return Temporal.Instant.from(value);
+    } catch {
+      return dataInvalid();
+    }
   }
+  if (timeZone !== undefined && CALENDAR_DATE.test(value)) {
+    try {
+      return startOfDay(Temporal.PlainDate.from(value), timeZone);
+    } catch {
+      return dataInvalid();
+    }
+  }
+  return dataInvalid();
 }
 
 function isValidTimeZone(value: string): boolean {
@@ -440,7 +451,7 @@ export function normalizeExpense(
     }
   }
 
-  const instant = parseInstant(source.date);
+  const instant = parseInstant(source.date, timeZone);
   let localDate: string;
   try {
     localDate = instant.toZonedDateTimeISO(timeZone).toPlainDate().toString();
