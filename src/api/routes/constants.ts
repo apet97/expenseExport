@@ -1,0 +1,29 @@
+import type { AppErrorCode } from "../../domain/errors.js";
+
+export const USERS_API_PATH = "/api/users";
+export const TIMESHEET_EXPORT_API_PATH = "/api/export/timesheet";
+export const EXPENSE_EXPORT_API_PATH = "/api/export/expenses";
+
+export const DATA_TIMEOUT_MS = 90_000;
+export const RECEIPT_PHASE_TIMEOUT_MS = 240_000;
+export const OVERALL_TIMEOUT_MS = 300_000;
+export const ADMISSION_LOCK_TTL_MS = OVERALL_TIMEOUT_MS + 5_000;
+
+export const ERROR_STATUS: Readonly<Record<AppErrorCode, number>> = {
+  INVALID_REQUEST: 400,
+  UNAUTHORIZED: 401,
+  NOT_INSTALLED: 401,
+  FORBIDDEN: 403,
+  ADDON_INACTIVE: 409,
+  FEATURE_UNAVAILABLE: 409,
+  DATA_INVALID: 422,
+  DATA_LIMIT_EXCEEDED: 422,
+  UNSUPPORTED_ENTRY_TYPE: 422,
+  PDF_LIMIT_EXCEEDED: 422,
+  UPSTREAM_AUTH_FAILED: 502,
+  UPSTREAM_FAILED: 502,
+  RATE_LIMITED: 503,
+  EXPORT_BUSY: 503,
+  EXPORT_TIMEOUT: 504,
+  INTERNAL_ERROR: 500,
+};
