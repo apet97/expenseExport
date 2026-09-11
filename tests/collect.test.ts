@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ClockifyInstallationContext } from "@apet97/clockify-addon-sdk/clockify";
+import type { PersistedInstallationContext } from "../src/store.js";
 import { buildClockifyClient } from "../src/clockify/client.js";
 import {
   collectExpenseMetadata,
@@ -330,6 +331,88 @@ describe("buildClockifyClient", () => {
       expect(attempts).toBe(2);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("falls back to the signed backendUrl when the installed API URL cannot be resolved", async () => {
+    const requests: SeenRequest[] = [];
+    const fetchOverride: typeof fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      requests.push({
+        url: new URL(request.url),
+        headers: new Headers(request.headers),
+        signal: request.signal,
+      });
+      return jsonResponse([]);
+    };
+
+    const fallbackInstallation = {
+      ...installation,
+      apiUrl: "not-a-url",
+      backendUrl: "https://api.clockify.me/api",
+    } as const;
+
+    const client = buildClockifyClient(
+      fallbackInstallation as PersistedInstallationContext,
+      fetchOverride,
+    );
+
+    await client.users.list({
+      workspaceId: WORKSPACE_ID,
+      status: "ALL",
+      page: 1,
+      "page-size": 200,
+      "include-roles": false,
+    });
+
+    expect(requests).toHaveLength(1);
+    const first = requests[0];
+    expect(first).toBeDefined();
+    if (first !== undefined) {
+      expect(first.url.origin).toBe("https://api.clockify.me");
+      expect(first.url.pathname).toBe(`/api/v1/workspaces/${WORKSPACE_ID}/users`);
+      expect(first.headers.get("X-Addon-Token")).toBe("addon-token-fixture");
+    }
+  });
+
+  it("prefers the installed apiUrl over a different signed backendUrl", async () => {
+    const requests: SeenRequest[] = [];
+    const fetchOverride: typeof fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      requests.push({
+        url: new URL(request.url),
+        headers: new Headers(request.headers),
+        signal: request.signal,
+      });
+      return jsonResponse([]);
+    };
+
+    const precedenceInstallation = {
+      ...installation,
+      apiUrl: "https://developer.clockify.me/api",
+      backendUrl: "https://api.clockify.me/api",
+    } as const;
+
+    const client = buildClockifyClient(
+      precedenceInstallation as PersistedInstallationContext,
+      fetchOverride,
+    );
+
+    await client.users.list({
+      workspaceId: WORKSPACE_ID,
+      status: "ALL",
+      page: 1,
+      "page-size": 200,
+      "include-roles": false,
+    });
+
+    expect(requests).toHaveLength(1);
+    const first = requests[0];
+    expect(first).toBeDefined();
+    if (first !== undefined) {
+      expect(first.url.origin).toBe("https://developer.clockify.me");
+      expect(first.url.pathname).toBe(`/api/v1/workspaces/${WORKSPACE_ID}/users`);
+      expect(first.headers.get("X-Addon-Token")).toBe("addon-token-fixture");
     }
   });
 });

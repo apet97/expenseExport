@@ -35,6 +35,8 @@ export function openDatabase(databasePath: string): Database.Database {
   return db;
 }
 
+export type PersistedInstallationContext = ClockifyInstallationContext & { backendUrl?: string };
+
 export function createSqliteInstallationStore(db: Database.Database): ClockifyInstallationStore {
   const select = db.prepare<[string, string], InstallationRow>(
     "SELECT payload, installed_at, status FROM installations WHERE workspace_id = ? AND addon_id = ?",
@@ -53,7 +55,7 @@ export function createSqliteInstallationStore(db: Database.Database): ClockifyIn
   return {
     async load(workspaceId, addonId) {
       const row = select.get(workspaceId, addonId);
-      return row === undefined ? null : (JSON.parse(row.payload) as ClockifyInstallationContext);
+      return row === undefined ? null : (JSON.parse(row.payload) as PersistedInstallationContext);
     },
     async save(context) {
       upsert.run({

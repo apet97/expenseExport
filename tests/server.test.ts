@@ -16,6 +16,7 @@ import {
 import { createAddonHttpServer, createApp } from "../src/server.js";
 import { createLogger } from "../src/log.js";
 import { componentHtml } from "../src/views.js";
+import type { PersistedInstallationContext } from "../src/store.js";
 
 let database: Database.Database | undefined;
 
@@ -240,6 +241,89 @@ describe("server skeleton", () => {
     );
     expect(deleted.status).toBe(204);
     expect(app.db.prepare("SELECT COUNT(*) FROM installations").pluck().get()).toBe(0);
+  });
+
+  it("stores the signed backendUrl claim with the installed payload", async () => {
+    const keys = await generateTestKeys();
+    const addonKey = "approval-pdf-export";
+    const workspaceId = "workspace-test";
+    const addonId = "addon-test";
+    const app = await createApp(
+      {
+        port: 8790,
+        publicBaseUrl: "https://example.invalid",
+        clockifyParentOrigin: "https://developer.clockify.me",
+        databasePath: ":memory:",
+        addonKey,
+        tokenEncryptionKeyHex: "77".repeat(32),
+        logLevel: "error",
+      },
+      { publicKey: keys.publicKey },
+    );
+    database = app.db;
+    const backendUrl = "https://api.clockify.me/api";
+    const lifecycleToken = await signTestToken(keys.privateKey, addonKey, {
+      workspaceId,
+      addonId,
+      backendUrl,
+    });
+
+    const installed = await app.addon.handle(
+      createTestLifecycleRequest(
+        lifecycleToken,
+        buildInstalledPayload({ workspaceId, addonId, apiUrl: "https://developer.clockify.me/api" }),
+        { path: "/lifecycle/installed" },
+      ),
+    );
+    expect(installed.status).toBe(204);
+
+    const stored = await app.installations.load(workspaceId, addonId);
+    expect(stored).not.toBeNull();
+    if (stored !== null) {
+      expect((stored as PersistedInstallationContext).backendUrl).toBe(backendUrl);
+    }
+  });
+
+  it("preserves apiUrl and omits backendUrl when the lifecycle token has no backendUrl claim", async () => {
+    const keys = await generateTestKeys();
+    const addonKey = "approval-pdf-export";
+    const workspaceId = "workspace-test";
+    const addonId = "addon-test";
+    const app = await createApp(
+      {
+        port: 8790,
+        publicBaseUrl: "https://example.invalid",
+        clockifyParentOrigin: "https://developer.clockify.me",
+        databasePath: ":memory:",
+        addonKey,
+        tokenEncryptionKeyHex: "88".repeat(32),
+        logLevel: "error",
+      },
+      { publicKey: keys.publicKey },
+    );
+    database = app.db;
+    const apiUrl = "https://api.clockify.me/api";
+    const lifecycleToken = await signTestToken(keys.privateKey, addonKey, {
+      workspaceId,
+      addonId,
+    });
+
+    const installed = await app.addon.handle(
+      createTestLifecycleRequest(
+        lifecycleToken,
+        buildInstalledPayload({ workspaceId, addonId, apiUrl }),
+        { path: "/lifecycle/installed" },
+      ),
+    );
+    expect(installed.status).toBe(204);
+
+    const stored = await app.installations.load(workspaceId, addonId);
+    expect(stored).not.toBeNull();
+    if (stored !== null) {
+      const persisted = stored as PersistedInstallationContext;
+      expect(persisted).not.toHaveProperty("backendUrl");
+      expect(persisted.apiUrl).toBe(apiUrl);
+    }
   });
 
   it("rejects repeated raw Authorization lines before the SDK drops the duplicate", async () => {

@@ -33,6 +33,7 @@ import {
   importEncryptionKey,
   openDatabase,
   updateInstallationStatus,
+  type PersistedInstallationContext,
 } from "./store.js";
 import { componentHtml } from "./views.js";
 
@@ -103,8 +104,13 @@ export async function createApp(
   const lifecycle = lifecycleDescriptors();
   addon.registerLifecycleEvent(
     lifecycle.installed,
-    withClockifyInstalledLifecycleRequest(parser, async (_request, payload) => {
-      await installations.save({ ...payload, installedAt: Date.now() });
+    withClockifyInstalledLifecycleRequest(parser, async (_request, payload, claims) => {
+      const context: PersistedInstallationContext = {
+        ...payload,
+        installedAt: Date.now(),
+        ...(claims.backendUrl === undefined ? {} : { backendUrl: claims.backendUrl }),
+      };
+      await installations.save(context);
       logger.info("installation stored");
       return { status: 204 };
     }),

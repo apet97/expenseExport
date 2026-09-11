@@ -6,12 +6,17 @@ import {
   createClockifyClient,
   type ClockifyClient,
 } from "clockify-sdk-ts-115/create-client";
+import type { PersistedInstallationContext } from "../store.js";
 
 export function buildClockifyClient(
   installation: ClockifyInstallationContext,
   fetchOverride?: typeof fetch,
 ): ClockifyClient {
-  const baseUrl = resolveClockifyApiBaseUrl({ apiUrl: installation.apiUrl });
+  const { backendUrl } = installation as PersistedInstallationContext;
+  const baseUrl = resolveClockifyApiBaseUrl({
+    apiUrl: installation.apiUrl,
+    ...(backendUrl === undefined ? {} : { backendUrl }),
+  });
   if (baseUrl === undefined) {
     throw new TypeError("The installation does not contain a valid Clockify API URL.");
   }
