@@ -54,8 +54,8 @@ tests/             vitest suites, one per module
 | `PORT` | No | Listening port. Default: `8790`. |
 | `ADDON_KEY` | No | Add-on key. Default: `approval-pdf-export`. |
 | `DATABASE_PATH` | No | SQLite path. Default: `var/app.sqlite`. |
-| `TOKEN_ENCRYPTION_KEY_HEX` | When `NODE_ENV=production` | 32-byte AES-GCM key as 64 hex characters. |
-| `NODE_ENV` | No | `production` makes the encryption key mandatory. Otherwise the server creates and reuses `var/key.hex`. |
+| `TOKEN_ENCRYPTION_KEY_HEX` | When `NODE_ENV` is not `development` | 32-byte AES-GCM key as 64 hex characters. |
+| `NODE_ENV` | No | Any value other than `development` makes the encryption key mandatory. Otherwise the server creates and reuses `var/key.hex`. |
 | `LOG_LEVEL` | No | `debug`, `info`, `warn`, or `error`. Default: `info`. |
 
 Keep `var/key.hex` (or the configured key) together with the SQLite database. If either is lost,
@@ -85,12 +85,13 @@ The add-on runs on this machine under pm2 behind a named Cloudflare tunnel:
 | Manifest URL | `https://expense-export.wrongendpoint.com/manifest` |
 | pm2 processes | `expense-export` (server), `expense-export-tunnel` (cloudflared) |
 | Tunnel config | `~/.cloudflared/expense-export.yml` |
-| State | `var/app.sqlite`, `var/key.hex` |
+| State | `var/app.sqlite`; key from `$TOKEN_ENCRYPTION_KEY_HEX` |
 
 Deploy a new build:
 
 ```sh
 npm ci && npm run build
+export TOKEN_ENCRYPTION_KEY_HEX="..."
 pm2 startOrRestart ecosystem.config.cjs && pm2 save
 curl -s https://expense-export.wrongendpoint.com/healthz
 ```

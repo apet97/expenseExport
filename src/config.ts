@@ -51,8 +51,9 @@ function validateKey(value: string): string {
 function readEncryptionKey(env: NodeJS.ProcessEnv, workingDirectory: string): string {
   const configured = env.TOKEN_ENCRYPTION_KEY_HEX;
   if (configured !== undefined && configured.trim() !== "") return validateKey(configured.trim());
-  if (env.NODE_ENV === "production") {
-    throw new Error("TOKEN_ENCRYPTION_KEY_HEX is required when NODE_ENV is production.");
+  const nodeEnv = env.NODE_ENV?.trim().toLowerCase();
+  if (nodeEnv !== undefined && nodeEnv !== "development") {
+    throw new Error("TOKEN_ENCRYPTION_KEY_HEX is required when NODE_ENV is not development.");
   }
 
   const keyPath = resolve(workingDirectory, "var/key.hex");

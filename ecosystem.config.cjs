@@ -9,9 +9,13 @@ module.exports = {
       script: path.join(__dirname, "dist/main.js"),
       interpreter: "/opt/homebrew/opt/node@22/bin/node",
       env: {
+        NODE_ENV: "production",
         PORT: "8790",
         PUBLIC_BASE_URL: "https://expense-export.wrongendpoint.com",
         CLOCKIFY_PARENT_ORIGIN: "https://developer.clockify.me",
+        ...(process.env.TOKEN_ENCRYPTION_KEY_HEX
+          ? { TOKEN_ENCRYPTION_KEY_HEX: process.env.TOKEN_ENCRYPTION_KEY_HEX }
+          : {}),
       },
     },
     {
