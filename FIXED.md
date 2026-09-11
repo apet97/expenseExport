@@ -34,6 +34,7 @@ This file tracks the findings from `/Users/15x/Downloads/expenseExport-audit-rep
 
 | # | Finding | Fix summary | Commit |
 |---|---------|-------------|--------|
+| 13 | Donut chart palette is limited to 8 colors | Donut segments now use a validated categorical palette assigned by rank; segments get a white separator ring. | `bee5cca` |
 | 14 | `TIMESHEET_AND_EXPENSE` approvals are fetched twice | `collectApprovals` returns raw `ApprovalCandidate[]`; `handleExport` fetches approvals once and passes the candidates to the bundle builders. | `252db84` |
 | 15 | Record limit is per dataset, not per export | A shared `RecordCounter` is created per export and threaded through all collectors; the 20,000 cap now applies to the aggregate. | `252db84` |
 
@@ -42,7 +43,6 @@ This file tracks the findings from `/Users/15x/Downloads/expenseExport-audit-rep
 | # | Finding | Reason |
 |---|---------|--------|
 | 7 | Admission lock is process-local | The deployment already documents a single-replica constraint. A distributed lock or startup enforcement was not implemented in this pass. |
-| 13 | Donut chart palette is limited to 8 colors | Minor visual limitation. Not a production blocker. |
 | 16 | Approval collection is not filtered server-side by user | The endpoint has no `user-id` query param. `TIMESHEET_AND_EXPENSE` is now fetched once per export, but the list is still filtered client-side. Early termination on `updatedAt` was not added. |
 | 17 | Several files are large, multi-responsibility modules | Refactoring `routes.ts`, `collect.ts`, `wire.ts`, `pdf/layout.ts`, and `ui/app.ts` is maintainability work and should follow the correctness fixes. |
 | 18 | Request validation runs after installation lookup | A minor ordering issue. It was not addressed to avoid mixing refactors with correctness changes. |
