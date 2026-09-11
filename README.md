@@ -114,7 +114,7 @@ and no production deployment.
   `permissions-policy`, `referrer-policy`, `x-content-type-options`, and a
   `Content-Security-Policy` with `frame-ancestors` restricted to `CLOCKIFY_PARENT_ORIGIN`;
   static asset and health endpoint responses now also send the same baseline headers.
-- Run one replica. Export admission and installation state are process-local.
+- Run one replica. Installation state is process-local; workspace export admission is coordinated through SQLite so multiple processes sharing the same database cannot export the same workspace concurrently.
 
 ## Limits
 

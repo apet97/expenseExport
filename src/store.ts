@@ -34,6 +34,17 @@ export function openDatabase(databasePath: string): Database.Database {
       PRIMARY KEY (workspace_id, addon_id)
     )
   `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS admission_locks (
+      workspace_id TEXT NOT NULL,
+      started_at INTEGER NOT NULL,
+      process_id TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      PRIMARY KEY (workspace_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_admission_locks_expires_at ON admission_locks(expires_at);
+  `);
+  pruneAdmissionLocks(db, Date.now());
   return db;
 }
 
@@ -107,4 +118,63 @@ export async function importEncryptionKey(hex: string): Promise<webcrypto.Crypto
     "encrypt",
     "decrypt",
   ]);
+}
+
+function isSqliteBusyOrConstraintError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    typeof (error as { code: unknown }).code === "string" &&
+    ((error as { code: string }).code === "SQLITE_BUSY" ||
+      (error as { code: string }).code.startsWith("SQLITE_CONSTRAINT_"))
+  );
+}
+
+export function pruneAdmissionLocks(db: Database.Database, now: number): number {
+  return db.prepare("DELETE FROM admission_locks WHERE expires_at <= ?").run(now).changes;
+}
+
+export function acquireAdmissionLock(
+  db: Database.Database,
+  workspaceId: string,
+  processId: string,
+  ttlMs: number,
+): "acquired" | "busy" {
+  const insert = db.prepare(
+    "INSERT INTO admission_locks (workspace_id, started_at, process_id, expires_at) VALUES (?, ?, ?, ?)",
+  );
+  const removeExpired = db.prepare(
+    "DELETE FROM admission_locks WHERE workspace_id = ? AND expires_at <= ?",
+  );
+  const tryInsert = (now: number): void => {
+    insert.run(workspaceId, now, processId, now + ttlMs);
+  };
+
+  const now = Date.now();
+  try {
+    tryInsert(now);
+    return "acquired";
+  } catch (error) {
+    if (!isSqliteBusyOrConstraintError(error)) throw error;
+    const retryNow = Date.now();
+    removeExpired.run(workspaceId, retryNow);
+    try {
+      tryInsert(retryNow);
+      return "acquired";
+    } catch (retryError) {
+      if (!isSqliteBusyOrConstraintError(retryError)) throw retryError;
+      return "busy";
+    }
+  }
+}
+
+export function releaseAdmissionLock(
+  db: Database.Database,
+  workspaceId: string,
+  processId: string,
+): void {
+  db.prepare("DELETE FROM admission_locks WHERE workspace_id = ? AND process_id = ?").run(
+    workspaceId,
+    processId,
+  );
 }

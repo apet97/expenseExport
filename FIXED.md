@@ -19,6 +19,7 @@ This file tracks the findings from `/Users/15x/Downloads/expenseExport-audit-rep
 | # | Finding | Fix summary | Commit |
 |---|---------|-------------|--------|
 | 6 | `buildClockifySecurityHeaders` is called and discarded | The returned headers are now captured and merged into the `icon`, `app.js`, `app.css`, and `healthz` custom responses. | `cc6f146` |
+| 7 | Admission lock is process-local | SQLite-backed admission lock with TTL per workspace. | `TBD` |
 | 8 | Logger sanitizer is shallow and can throw | `sanitize` now recursively walks objects/arrays, redacts nested secret keys and JWTs, handles circular references, and `JSON.stringify` is wrapped in `try/catch` with a safe fallback. | `cc6f146` |
 | 9 | No graceful shutdown | `createApp` returns a `close()` function; `main.ts` registers `SIGTERM`/`SIGINT` handlers that close the server and database. | `06cdc21` |
 | 10 | SQLite `busy_timeout` is not configured | `openDatabase` now sets `busy_timeout = 5000` and `synchronous = NORMAL`. | `06cdc21` |
@@ -42,7 +43,6 @@ This file tracks the findings from `/Users/15x/Downloads/expenseExport-audit-rep
 
 | # | Finding | Reason |
 |---|---------|--------|
-| 7 | Admission lock is process-local | The deployment already documents a single-replica constraint. A distributed lock or startup enforcement was not implemented in this pass. |
 | 16 | Approval collection is not filtered server-side by user | The endpoint has no `user-id` query param. `TIMESHEET_AND_EXPENSE` is now fetched once per export, but the list is still filtered client-side. Early termination on `updatedAt` was not added. |
 | 17 | Several files are large, multi-responsibility modules | Refactoring `routes.ts`, `collect.ts`, `wire.ts`, `pdf/layout.ts`, and `ui/app.ts` is maintainability work and should follow the correctness fixes. |
 | 18 | Request validation runs after installation lookup | A minor ordering issue. It was not addressed to avoid mixing refactors with correctness changes. |
@@ -51,7 +51,7 @@ This file tracks the findings from `/Users/15x/Downloads/expenseExport-audit-rep
 
 - `npm run build`: passed
 - `npm run typecheck`: passed
-- `npm test`: 14/14 test files passed, 386 tests passed
+- `npm test`: 14/14 test files passed, 395 tests passed
 - Smoke test against a non-production workspace: not run (no live workspace credentials available in this session)
 
 ## Notes

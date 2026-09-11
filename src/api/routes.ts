@@ -1,4 +1,5 @@
 import { Temporal } from "@js-temporal/polyfill";
+import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type {
   AddonRequest,
@@ -43,7 +44,11 @@ import { renderExpensePdf } from "../pdf/expenses.js";
 import { MAX_PDF_BYTES } from "../pdf/layout.js";
 import { renderTimesheetPdf } from "../pdf/timesheet.js";
 import { requireViewer, type Viewer, type ViewerRequestHandler } from "../platform/verify.js";
-import { getInstallationStatus } from "../store.js";
+import {
+  acquireAdmissionLock,
+  getInstallationStatus,
+  releaseAdmissionLock,
+} from "../store.js";
 
 export const USERS_API_PATH = "/api/users";
 export const TIMESHEET_EXPORT_API_PATH = "/api/export/timesheet";
@@ -52,6 +57,7 @@ export const EXPENSE_EXPORT_API_PATH = "/api/export/expenses";
 const DATA_TIMEOUT_MS = 90_000;
 const RECEIPT_PHASE_TIMEOUT_MS = 240_000;
 const OVERALL_TIMEOUT_MS = 300_000;
+const ADMISSION_LOCK_TTL_MS = OVERALL_TIMEOUT_MS + 5_000;
 
 const ERROR_STATUS: Readonly<Record<AppErrorCode, number>> = {
   INVALID_REQUEST: 400,
@@ -585,21 +591,33 @@ async function handleExport(
 }
 
 export function registerExportRoutes(context: ExportRouteContext): void {
-  const activeWorkspaces = new Set<string>();
+  const processId = randomUUID();
   let activeExportCount = 0;
 
   function acquireAdmission(workspaceId: string): () => void {
-    if (activeWorkspaces.has(workspaceId) || activeExportCount >= 2) {
+    if (activeExportCount >= 2) {
       throw new AppError("EXPORT_BUSY");
     }
-    activeWorkspaces.add(workspaceId);
+    const result = acquireAdmissionLock(
+      context.db,
+      workspaceId,
+      processId,
+      ADMISSION_LOCK_TTL_MS,
+    );
+    if (result === "busy") {
+      throw new AppError("EXPORT_BUSY");
+    }
     activeExportCount += 1;
     let released = false;
     return () => {
       if (released) return;
       released = true;
-      activeWorkspaces.delete(workspaceId);
       activeExportCount -= 1;
+      try {
+        releaseAdmissionLock(context.db, workspaceId, processId);
+      } catch (error) {
+        context.logger.error("releaseAdmissionLock failed", { workspaceId, error });
+      }
     };
   }
 
