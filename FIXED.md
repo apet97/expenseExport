@@ -39,13 +39,13 @@ This file tracks the findings from `/Users/15x/Downloads/expenseExport-audit-rep
 | 13 | Donut chart palette is limited to 8 colors | Donut segments now use a validated categorical palette assigned by rank; segments get a white separator ring. | `bee5cca` |
 | 14 | `TIMESHEET_AND_EXPENSE` approvals are fetched twice | `collectApprovals` returns raw `ApprovalCandidate[]`; `handleExport` fetches approvals once and passes the candidates to the bundle builders. | `252db84` |
 | 15 | Record limit is per dataset, not per export | A shared `RecordCounter` is created per export and threaded through all collectors; the 20,000 cap now applies to the aggregate. | `252db84` |
+| 17 | Several files are large, multi-responsibility modules | Decomposed `src/clockify/collect.ts`, `src/clockify/wire.ts`, `src/pdf/layout.ts`, `src/ui/app.ts`, and `src/api/routes.ts` into focused modules with public re-export barrels. | `e17d597` |
 
 ## Deferred
 
 | # | Finding | Reason |
 |---|---------|--------|
 | 16 | Approval collection is not filtered server-side by user | The endpoint has no `user-id` or `dateRange` query param. The audit-recommended `updatedAt` cutoff was reviewed and rejected because `updatedAt` does not correlate with the approval's `dateRange`; using it would silently drop `overlappingApprovals` that have an old update time but still intersect the selected period. `TIMESHEET_AND_EXPENSE` is now fetched once per export and the shared 20,000-record cap applies, so the impact is mitigated. |
-| 17 | Several files are large, multi-responsibility modules | `src/clockify/collect.ts` decomposed into focused modules. Remaining: `src/api/routes.ts`, `src/clockify/wire.ts`, `src/pdf/layout.ts`, `src/ui/app.ts`. |
 
 ## Validation
 
