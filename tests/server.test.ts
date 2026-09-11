@@ -45,6 +45,32 @@ function responseJson(response: string): unknown {
 }
 
 describe("server skeleton", () => {
+  it("returns a close function that stops the server and database", async () => {
+    const app = await createApp({
+      port: 0,
+      publicBaseUrl: "https://example.invalid",
+      clockifyParentOrigin: "https://developer.clockify.me",
+      databasePath: ":memory:",
+      addonKey: "approval-pdf-export",
+      tokenEncryptionKeyHex: "99".repeat(32),
+      logLevel: "error",
+    });
+    database = app.db;
+    expect(app.close).toBeTypeOf("function");
+
+    await new Promise<void>((resolve) => app.server.listen(0, "127.0.0.1", resolve));
+    expect(app.server.listening).toBe(true);
+
+    await app.close();
+    expect(app.server.listening).toBe(false);
+    expect(() => app.db.prepare("SELECT 1").get()).toThrow(
+      "The database connection is not open",
+    );
+
+    // Idempotent: second close does not throw.
+    await expect(app.close()).resolves.toBeUndefined();
+  });
+
   it("redacts direct secret fields and JWT values from structured logs", () => {
     const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const jwt = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJmaXh0dXJlIn0.signature";

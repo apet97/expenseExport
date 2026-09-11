@@ -102,6 +102,9 @@ export async function createApp(
     undefined,
     { onError: () => logger.error("add-on handler failed") },
   );
+  const server = createAddonHttpServer(addon, {
+    onError: () => logger.error("HTTP adapter failed"),
+  });
 
   const lifecycle = lifecycleDescriptors();
   addon.registerLifecycleEvent(
@@ -252,5 +255,17 @@ export async function createApp(
     }
   });
 
-  return { addon, config, db, installations, logger };
+  async function close() {
+    try {
+      if (server.listening) {
+        await new Promise<void>((resolve, reject) => {
+          server.close((error) => (error === undefined ? resolve() : reject(error)));
+        });
+      }
+    } finally {
+      db.close();
+    }
+  }
+
+  return { addon, config, db, installations, logger, server, close };
 }

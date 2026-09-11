@@ -22,6 +22,8 @@ export function openDatabase(databasePath: string): Database.Database {
   const db = new Database(databasePath);
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
+  db.pragma("busy_timeout = 5000");
+  db.pragma("synchronous = NORMAL");
   db.exec(`
     CREATE TABLE IF NOT EXISTS installations (
       workspace_id TEXT NOT NULL,

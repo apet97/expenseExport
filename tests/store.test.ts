@@ -41,4 +41,11 @@ describe("installation store", () => {
     await expect(store.load(context.workspaceId, context.addonId)).resolves.toBeNull();
     db.close();
   });
+
+  it("configures busy_timeout and synchronous pragmas", () => {
+    const db = openDatabase(":memory:");
+    expect(db.pragma("busy_timeout", { simple: true })).toBe(5000);
+    expect(db.pragma("synchronous", { simple: true })).toBe(1);
+    db.close();
+  });
 });
