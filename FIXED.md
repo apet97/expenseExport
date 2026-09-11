@@ -30,6 +30,7 @@ This file tracks the findings from `/Users/15x/Downloads/expenseExport-audit-rep
 |---|---------|-------------|--------|
 | 11 | `formatMoney` hardcodes 2 decimal places | `formatMoney` now uses an ISO 4217 minor-unit lookup table and handles 0-, 2-, 3-, and 4-decimal currencies. | `d884ff8` |
 | 12 | Expense `date` only accepts RFC3339 instants | `parseInstant` falls back to `yyyy-MM-dd` calendar dates and synthesizes local midnight in the user's time zone for expenses. | `b8b0b16` |
+| 18 | Request validation runs after installation lookup | `assertNoQuery` and `readSelection` now run before `loadInstallation` in `handleUsers` and `handleExport`. | `61b6326` |
 
 ### Performance issues
 
@@ -43,9 +44,8 @@ This file tracks the findings from `/Users/15x/Downloads/expenseExport-audit-rep
 
 | # | Finding | Reason |
 |---|---------|--------|
-| 16 | Approval collection is not filtered server-side by user | The endpoint has no `user-id` query param. `TIMESHEET_AND_EXPENSE` is now fetched once per export, but the list is still filtered client-side. Early termination on `updatedAt` was not added. |
+| 16 | Approval collection is not filtered server-side by user | The endpoint has no `user-id` or `dateRange` query param. The audit-recommended `updatedAt` cutoff was reviewed and rejected because `updatedAt` does not correlate with the approval's `dateRange`; using it would silently drop `overlappingApprovals` that have an old update time but still intersect the selected period. `TIMESHEET_AND_EXPENSE` is now fetched once per export and the shared 20,000-record cap applies, so the impact is mitigated. |
 | 17 | Several files are large, multi-responsibility modules | Refactoring `routes.ts`, `collect.ts`, `wire.ts`, `pdf/layout.ts`, and `ui/app.ts` is maintainability work and should follow the correctness fixes. |
-| 18 | Request validation runs after installation lookup | A minor ordering issue. It was not addressed to avoid mixing refactors with correctness changes. |
 
 ## Validation
 
