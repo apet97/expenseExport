@@ -45,7 +45,7 @@ This file tracks the findings from `/Users/15x/Downloads/expenseExport-audit-rep
 | # | Finding | Reason |
 |---|---------|--------|
 | 16 | Approval collection is not filtered server-side by user | The endpoint has no `user-id` or `dateRange` query param. The audit-recommended `updatedAt` cutoff was reviewed and rejected because `updatedAt` does not correlate with the approval's `dateRange`; using it would silently drop `overlappingApprovals` that have an old update time but still intersect the selected period. `TIMESHEET_AND_EXPENSE` is now fetched once per export and the shared 20,000-record cap applies, so the impact is mitigated. |
-| 17 | Several files are large, multi-responsibility modules | Refactoring `routes.ts`, `collect.ts`, `wire.ts`, `pdf/layout.ts`, and `ui/app.ts` is maintainability work and should follow the correctness fixes. |
+| 17 | Several files are large, multi-responsibility modules | `src/clockify/collect.ts` decomposed into focused modules. Remaining: `src/api/routes.ts`, `src/clockify/wire.ts`, `src/pdf/layout.ts`, `src/ui/app.ts`. |
 
 ## Validation
 
