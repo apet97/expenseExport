@@ -536,6 +536,40 @@ describe("route registration, authentication, and installation isolation", () =>
     expect(wrongWorkspace.dependencies.buildClient).not.toHaveBeenCalled();
   });
 
+  it("rejects an invalid query or body before checking installation status", async () => {
+    const token = await viewerToken();
+
+    const missing = await createHarness({ rows: [] });
+    const inactive = await createHarness();
+    expect(updateInstallationStatus(inactive.db, WORKSPACE_ID, ADDON_ID, "INACTIVE")).toBe(true);
+
+    const invalidRequests = [
+      apiRequest("GET", USERS_API_PATH, {
+        token,
+        query: new URLSearchParams("unexpected=1"),
+      }),
+      apiRequest("POST", TIMESHEET_EXPORT_API_PATH, { token, body: {} }),
+      apiRequest("POST", EXPENSE_EXPORT_API_PATH, {
+        token,
+        body: {},
+      }),
+      apiRequest("POST", EXPENSE_EXPORT_API_PATH, {
+        token,
+        body: selection,
+        query: new URLSearchParams("x="),
+      }),
+    ];
+
+    for (const harness of [missing, inactive]) {
+      for (const request of invalidRequests) {
+        expectJsonError(await harness.addon.handle(request), "INVALID_REQUEST");
+      }
+    }
+
+    expect(missing.dependencies.buildClient).not.toHaveBeenCalled();
+    expect(inactive.dependencies.buildClient).not.toHaveBeenCalled();
+  });
+
   it("loads the installation by the exact verified workspace/add-on key", async () => {
     const row = installation();
     const load = vi.fn(async (workspaceId: string, addonId: string) =>

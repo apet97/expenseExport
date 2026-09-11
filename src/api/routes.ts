@@ -355,8 +355,8 @@ async function handleUsers(
   context: ExportRouteContext,
 ): Promise<AddonResponse> {
   assertAdmin(viewer);
-  const installation = await loadInstallation(context, viewer);
   assertNoQuery(request);
+  const installation = await loadInstallation(context, viewer);
 
   const data = createDeadline("DATA_DEADLINE", Date.now() + DATA_TIMEOUT_MS);
   try {
@@ -504,9 +504,9 @@ async function handleExport(
   acquireAdmission: (workspaceId: string) => () => void,
 ): Promise<AddonResponse> {
   assertAdmin(viewer);
-  const installation = await loadInstallation(context, viewer);
   assertNoQuery(request);
   const selection = readSelection(request.body);
+  const installation = await loadInstallation(context, viewer);
   const releaseAdmission = acquireAdmission(viewer.workspaceId);
 
   const admittedAt = Date.now();
